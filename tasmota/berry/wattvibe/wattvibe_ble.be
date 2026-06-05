@@ -100,7 +100,7 @@ class BLEHandler
 		import BLE
 		BLE.adv_cb(nil)
 		self.scan_active    = false
-		self.driver.desired = self.scan_prev_desired
+		self.driver.desired = false
 		self.driver.on_scan_done()
 	end
 

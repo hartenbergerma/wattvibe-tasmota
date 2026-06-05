@@ -12,6 +12,7 @@ class WattVibeDriver
 	var current_power
 	var retry_timer_id
 	var trainer_mac
+	var trainer_name
 	var trainer_type
 	var ftp
 	var brightness
@@ -37,6 +38,7 @@ class WattVibeDriver
 		self.ftp          = int(persist.find("wattvibe_ftp", 300))
 		self.brightness   = int(persist.find("wattvibe_brightness", 180))
 		self.trainer_mac  = persist.find("wattvibe_mac", "")
+		self.trainer_name = persist.find("wattvibe_name", "")
 		self.trainer_type = int(persist.find("wattvibe_type", 0))
 
 		self.light = LightController()
@@ -117,10 +119,12 @@ class WattVibeDriver
 	def on_disconnected()
 		self.connected     = false
 		self.connecting    = false
-		self.status        = "disconnected"
 		self.current_power = 0
 		self.add_log("state: disconnected")
 		self.light.set_power(false)
+		if self.ble == nil || !self.ble.scan_active
+			self.status = "disconnected"
+		end
 	end
 
 	def on_power(power)
@@ -138,22 +142,22 @@ class WattVibeDriver
 	end
 
 	def on_scan_done()
-		var n = size(self.ble.scanned_order)
-		self.add_log("scan: done, devices=" + str(n))
+		# Persist trainer name if found in this scan
+		if self.ble != nil && size(self.trainer_mac) == 12
+			var dev = self.ble.scanned[self.trainer_mac]
+			if dev != nil && size(dev["name"]) > 0
+				self.save_trainer_name(dev["name"])
+			end
+		end
+		var n = 0
+		for mac: self.ble.scanned_order
+			var name = self.ble.scanned[mac]["name"]
+			if size(name) < 7 || name[0..6] != "Device "
+				n += 1
+			end
+		end
+		self.add_log("scan: done, named devices=" + str(n))
 		self.status = "scan done: " + str(n) + " device(s)"
-		if self.desired && !self.connected && !self.connecting && self.ble.valid_mac(self.trainer_mac)
-			self.ensure_connection()
-		end
-		if self.ble.scan_prev_desired
-			return
-		end
-		if self.connected
-			self.status = "connected"
-		elif self.connecting
-			self.status = "connecting"
-		else
-			self.status = "disconnected"
-		end
 	end
 
 	# --- Scan ---
@@ -253,6 +257,16 @@ class WattVibeDriver
 		return int((self.brightness * 100 + 127) / 255)
 	end
 
+	def save_trainer_name(name)
+		if name == self.trainer_name
+			return
+		end
+		self.trainer_name = name
+		persist.wattvibe_name = name
+		persist.save()
+		self.add_log("trainer name saved: " + name)
+	end
+
 	def select_trainer(mac, atype)
 		if !self.ble.valid_mac(mac)
 			self.add_log("select: invalid mac " + str(mac))
@@ -268,6 +282,10 @@ class WattVibeDriver
 		var new_mac  = string.toupper(mac)
 		var new_type = int(atype)
 		self.add_log("select: " + new_mac + " type=" + str(new_type))
+		# Save name from scan results when a new trainer is selected
+		if self.ble.scanned[new_mac] != nil
+			self.save_trainer_name(self.ble.scanned[new_mac]["name"])
+		end
 		if new_mac == self.trainer_mac && (self.connected || self.connecting)
 			return true
 		end
@@ -299,14 +317,14 @@ class WattVibeDriver
 			end
 			scan_active = self.ble.scan_active
 		end
-		# Always include the saved trainer so the select has an entry before the first scan
-		if size(self.trainer_mac) == 12
+		# Inject connected trainer using persisted name so it shows selected without a fresh scan
+		if self.connected && size(self.trainer_mac) == 12 && size(self.trainer_name) > 0
 			var already_listed = false
 			for d: devs
 				if d["mac"] == self.trainer_mac  already_listed = true  end
 			end
 			if !already_listed
-				devs.push({"mac": self.trainer_mac, "name": self.trainer_mac, "type": self.trainer_type, "rssi": 0})
+				devs.push({"mac": self.trainer_mac, "name": self.trainer_name, "type": self.trainer_type, "rssi": 0})
 			end
 		end
 		return {
@@ -360,9 +378,20 @@ end
 if persist.find("wattvibe_mac") == nil
 	persist.wattvibe_mac = ""
 end
+if persist.find("wattvibe_name") == nil
+	persist.wattvibe_name = ""
+end
 if persist.find("wattvibe_type") == nil
 	persist.wattvibe_type = 0
 end
 
 var wattvibe_driver = WattVibeDriver()
 tasmota.add_driver(wattvibe_driver)
+
+
+# try
+#   mdns('wattvibe', '-', '-')
+# except .. as e, m
+#   print("mDNS not available: " + str(m))
+# end
+
