@@ -299,6 +299,16 @@ class WattVibeDriver
 			end
 			scan_active = self.ble.scan_active
 		end
+		# Always include the saved trainer so the select has an entry before the first scan
+		if size(self.trainer_mac) == 12
+			var already_listed = false
+			for d: devs
+				if d["mac"] == self.trainer_mac  already_listed = true  end
+			end
+			if !already_listed
+				devs.push({"mac": self.trainer_mac, "name": self.trainer_mac, "type": self.trainer_type, "rssi": 0})
+			end
+		end
 		return {
 			"status":       self.status,
 			"connected":    self.connected,

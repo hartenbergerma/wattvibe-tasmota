@@ -29,13 +29,14 @@ class WebHandler
 	end
 
 	def web_cmd()
-		var args = []
+		var log_str = ""
 		for k: ["scan","ftp","bri","mac","atype","disconnect","connect","mock"]
 			if webserver.has_arg(k)
-				args.push(k + "=" + webserver.arg(k))
+				if size(log_str) > 0  log_str += ","  end
+				log_str += k + "=" + webserver.arg(k)
 			end
 		end
-		self.driver.add_log("cmd: " + args.concat(","))
+		self.driver.add_log("cmd: " + log_str)
 		self.handle_actions()
 		webserver.content_open(200, "application/json")
 		webserver.content_send("{}")
