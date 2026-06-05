@@ -10,6 +10,16 @@ class LightController
 		{"name":"Anaerobic", "upper":999.0,"hue":0,   "sat":255}
 	]
 
+	# Standard 5-zone HR model (% of max HR)
+	static HR_ZONES = [
+		{"name":"Rest",      "upper":0.60, "hue":0,   "sat":0},
+		{"name":"Aerobic",   "upper":0.70, "hue":210, "sat":255},
+		{"name":"Aerobic+",  "upper":0.80, "hue":120, "sat":255},
+		{"name":"Threshold", "upper":0.90, "hue":54,  "sat":255},
+		{"name":"VO2 Max",   "upper":1.00, "hue":28,  "sat":255},
+		{"name":"Max",       "upper":999.0,"hue":0,   "sat":255}
+	]
+
 	var last_power
 	var last_hue
 	var last_sat
@@ -86,8 +96,26 @@ class LightController
 		return [self.ZONES[-1]["hue"], self.ZONES[-1]["sat"]]
 	end
 
+	def zone_for_hr(hr, max_hr)
+		if max_hr < 1
+			max_hr = 1
+		end
+		var pct = hr * 1.0 / max_hr
+		for z: self.HR_ZONES
+			if pct < z["upper"]
+				return [z["hue"], z["sat"]]
+			end
+		end
+		return [self.HR_ZONES[-1]["hue"], self.HR_ZONES[-1]["sat"]]
+	end
+
 	def apply_zone(power, ftp, bri)
 		var z = self.zone_for(power, ftp)
+		self.set_color(z[0], z[1], bri)
+	end
+
+	def apply_hr_zone(hr, max_hr, bri)
+		var z = self.zone_for_hr(hr, max_hr)
 		self.set_color(z[0], z[1], bri)
 	end
 end

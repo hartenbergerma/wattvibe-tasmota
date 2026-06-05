@@ -22,11 +22,19 @@ class BLEHandler
 		BLE.conn_cb(cbp, self.cbuf)
 	end
 
-	def connect(mac, atype)
+	def connect(mac, atype, kind)
 		import BLE
 		BLE.set_MAC(bytes(mac), atype)
-		BLE.set_svc("1826", true)
-		BLE.set_chr("2AD2")
+		if kind == 2
+			BLE.set_svc("180D", true)
+			BLE.set_chr("2A37")
+		elif kind == 1
+			BLE.set_svc("1826", true)
+			BLE.set_chr("2AD1")
+		else
+			BLE.set_svc("1826", true)
+			BLE.set_chr("2AD2")
+		end
 		BLE.run(3)
 	end
 
@@ -62,21 +70,76 @@ class BLEHandler
 		elif op == 5
 			self.driver.on_disconnected()
 		elif op == 103
-			self.handle_power_notify()
+			self.handle_notify()
 		end
 	end
 
-	def handle_power_notify()
-		# cbuf[0] = data length; layout assumes FTMS flags=0x0044 (Speed+Cadence+Power)
-		# power is at data offset 6 (cbuf offset 7). Breaks for trainers with different flags.
-		var dlen = self.cbuf[0]
-		if dlen < 8
-			self.driver.add_log("notify: cbuf too short (" + str(dlen) + " bytes)")
-			return
+	def handle_notify()
+		var kind = self.driver.device_kind
+		if kind == 2
+			var hr = self.parse_hr_measurement()
+			if hr != nil  self.driver.on_hr(hr)  end
+		elif kind == 1
+			var power = self.parse_power_rower()
+			if power != nil  self.driver.on_power(power)  end
+		else
+			var power = self.parse_power_indoor_bike()
+			if power != nil  self.driver.on_power(power)  end
 		end
-		var power = self.cbuf.geti(7, 2)
-		self.driver.add_log("notify: dlen=" + str(dlen) + " power=" + str(power) + "W")
-		self.driver.on_power(power)
+	end
+
+	# Indoor Bike Data (chr 0x2AD2) - FTMS spec §4.9, Table 4.10
+	# Flags are 2 bytes at cbuf[1..2]; data fields follow in order gated by flag bits.
+	# Bits 0 and 2 are inverted: 0 means the field IS present.
+	def parse_power_indoor_bike()
+		var dlen = self.cbuf[0]
+		if dlen < 2  return nil  end
+		var flags = self.cbuf[1] | (self.cbuf[2] << 8)
+		var pos   = 3  # first data byte after 2-byte flags
+
+		if (flags & 0x0001) == 0  pos += 2  end  # Instantaneous Speed (present when bit 0 = 0)
+		if (flags & 0x0002) != 0  pos += 2  end  # Average Speed
+		if (flags & 0x0004) == 0  pos += 2  end  # Instantaneous Cadence (present when bit 2 = 0)
+		if (flags & 0x0008) != 0  pos += 2  end  # Average Cadence
+		if (flags & 0x0010) != 0  pos += 3  end  # Total Distance (UINT24)
+		if (flags & 0x0020) != 0  pos += 2  end  # Resistance Level
+
+		if (flags & 0x0040) == 0  return nil  end  # Instantaneous Power not present
+		if pos + 1 > dlen         return nil  end  # buffer too short
+		return self.cbuf.geti(pos, 2)              # SINT16, Watts
+	end
+
+	# Rower Data (chr 0x2AD1) - FTMS spec §4.8, Table 4.9
+	# Bit 0 is inverted: 0 means Stroke Rate + Stroke Count are present.
+	def parse_power_rower()
+		var dlen = self.cbuf[0]
+		if dlen < 2  return nil  end
+		var flags = self.cbuf[1] | (self.cbuf[2] << 8)
+		var pos   = 3
+
+		if (flags & 0x0001) == 0  pos += 3  end  # Stroke Rate (UINT8) + Stroke Count (UINT16), present when bit 0 = 0
+		if (flags & 0x0002) != 0  pos += 1  end  # Average Stroke Rate (UINT8)
+		if (flags & 0x0004) != 0  pos += 3  end  # Total Distance (UINT24)
+		if (flags & 0x0008) != 0  pos += 2  end  # Instantaneous Pace
+		if (flags & 0x0010) != 0  pos += 2  end  # Average Pace
+
+		if (flags & 0x0020) == 0  return nil  end  # Instantaneous Power not present
+		if pos + 1 > dlen         return nil  end
+		return self.cbuf.geti(pos, 2)              # SINT16, Watts
+	end
+
+	# Heart Rate Measurement (chr 0x2A37) - Bluetooth GATT assigned numbers
+	# Bit 0 of flags selects 8-bit vs 16-bit HR value format.
+	def parse_hr_measurement()
+		var dlen = self.cbuf[0]
+		if dlen < 2  return nil  end
+		var flags = self.cbuf[1]
+		if (flags & 0x01) != 0
+			if dlen < 3  return nil  end
+			return self.cbuf[2] | (self.cbuf[3] << 8)  # UINT16
+		else
+			return self.cbuf[2]                         # UINT8
+		end
 	end
 
 	def start_scan()

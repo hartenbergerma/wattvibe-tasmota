@@ -10,11 +10,14 @@ class WattVibeDriver
 	var desired
 	var status
 	var current_power
+	var current_hr
 	var retry_timer_id
 	var trainer_mac
 	var trainer_name
 	var trainer_type
+	var device_kind     # 0 = indoor bike (FTMS 2AD2), 1 = rower (FTMS 2AD1), 2 = heart rate (0x2A37)
 	var ftp
+	var max_hr
 	var brightness
 	var mock_active
 	var mock_step
@@ -28,18 +31,21 @@ class WattVibeDriver
 		self.desired        = true
 		self.status         = "idle"
 		self.current_power  = 0
+		self.current_hr     = 0
 		self.retry_timer_id = "wv_retry"
 		self.mock_active    = false
 		self.mock_step      = 0
-		self.profile_name   = "ftms"
+		self.profile_name   = "ftms-bike"
 		self.logs           = []
 		self.log_limit      = 120
 
-		self.ftp          = int(persist.find("wattvibe_ftp", 300))
+		self.ftp          = int(persist.find("wattvibe_ftp",     300))
+		self.max_hr       = int(persist.find("wattvibe_maxhr",   190))
 		self.brightness   = int(persist.find("wattvibe_brightness", 180))
-		self.trainer_mac  = persist.find("wattvibe_mac", "")
+		self.trainer_mac  = persist.find("wattvibe_mac",  "")
 		self.trainer_name = persist.find("wattvibe_name", "")
 		self.trainer_type = int(persist.find("wattvibe_type", 0))
+		self.device_kind  = int(persist.find("wattvibe_kind", 0))
 
 		self.light = LightController()
 		self.web   = WebHandler(self)
@@ -83,11 +89,17 @@ class WattVibeDriver
 			self.add_log("connect: no device selected")
 			return
 		end
-		self.connecting   = true
-		self.profile_name = "ftms"
-		self.status       = "connecting"
-		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type))
-		self.ble.connect(self.trainer_mac, self.trainer_type)
+		self.connecting = true
+		if self.device_kind == 2
+			self.profile_name = "heart-rate"
+		elif self.device_kind == 1
+			self.profile_name = "ftms-rower"
+		else
+			self.profile_name = "ftms-bike"
+		end
+		self.status = "connecting"
+		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type) + " kind=" + str(self.device_kind))
+		self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind)
 	end
 
 	def disconnect()
@@ -121,6 +133,7 @@ class WattVibeDriver
 		self.connected     = false
 		self.connecting    = false
 		self.current_power = 0
+		self.current_hr    = 0
 		self.add_log("state: disconnected")
 		self.light.restore_state()
 		if self.ble == nil || !self.ble.scan_active
@@ -133,6 +146,15 @@ class WattVibeDriver
 		if !self.mock_active
 			var z = self.light.zone_for(power, self.ftp)
 			self.add_log("on_power: " + str(power) + "W -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+			self.light.set_color(z[0], z[1], self.brightness)
+		end
+	end
+
+	def on_hr(hr)
+		self.current_hr = hr
+		if !self.mock_active
+			var z = self.light.zone_for_hr(hr, self.max_hr)
+			self.add_log("on_hr: " + str(hr) + "bpm -> hue=" + str(z[0]) + " sat=" + str(z[1]))
 			self.light.set_color(z[0], z[1], self.brightness)
 		end
 	end
@@ -195,14 +217,24 @@ class WattVibeDriver
 		if !self.mock_active
 			return
 		end
+		var zones
+		if self.device_kind == 2
+			zones = LightController.HR_ZONES
+		else
+			zones = LightController.ZONES
+		end
 		var colors = []
-		for z: LightController.ZONES
+		for z: zones
 			colors.push([z["hue"], z["sat"]])
 		end
 		if self.mock_step >= size(colors)
 			self.stop_mock_cycle()
 			if self.connected
-				self.light.apply_zone(self.current_power, self.ftp, self.brightness)
+				if self.device_kind == 2
+					self.light.apply_hr_zone(self.current_hr, self.max_hr, self.brightness)
+				else
+					self.light.apply_zone(self.current_power, self.ftp, self.brightness)
+				end
 			end
 			return
 		end
@@ -223,6 +255,18 @@ class WattVibeDriver
 		end
 		self.ftp = n
 		persist.wattvibe_ftp = n
+		persist.save()
+	end
+
+	def set_max_hr(v)
+		var n = int(v)
+		if n < 100
+			n = 100
+		elif n > 220
+			n = 220
+		end
+		self.max_hr = n
+		persist.wattvibe_maxhr = n
 		persist.save()
 	end
 
@@ -258,6 +302,21 @@ class WattVibeDriver
 		return int((self.brightness * 100 + 127) / 255)
 	end
 
+	def set_device_kind(k)
+		var n = int(k)
+		if n < 0 || n > 2  return  end
+		if n == self.device_kind  return  end
+		self.device_kind = n
+		persist.wattvibe_kind = n
+		persist.save()
+		self.add_log("kind: " + str(n))
+		self.desired = false
+		if self.connected || self.connecting
+			self.status = "device selected"
+			self.ble.disconnect()
+		end
+	end
+
 	def save_trainer_name(name)
 		if name == self.trainer_name
 			return
@@ -268,7 +327,7 @@ class WattVibeDriver
 		self.add_log("trainer name saved: " + name)
 	end
 
-	def select_trainer(mac, atype)
+	def select_trainer(mac, atype, kind)
 		if !self.ble.valid_mac(mac)
 			self.add_log("select: invalid mac " + str(mac))
 			return false
@@ -280,28 +339,35 @@ class WattVibeDriver
 				atype = self.trainer_type
 			end
 		end
+		if kind == nil
+			kind = self.device_kind
+		end
 		var new_mac  = string.toupper(mac)
 		var new_type = int(atype)
-		self.add_log("select: " + new_mac + " type=" + str(new_type))
+		var new_kind = int(kind)
+		self.add_log("select: " + new_mac + " type=" + str(new_type) + " kind=" + str(new_kind))
 		# Save name from scan results when a new trainer is selected
 		if self.ble.scanned[new_mac] != nil
 			self.save_trainer_name(self.ble.scanned[new_mac]["name"])
 		end
-		if new_mac == self.trainer_mac && (self.connected || self.connecting)
+		var same = (new_mac == self.trainer_mac && new_kind == self.device_kind)
+		if same && (self.connected || self.connecting)
 			return true
 		end
 		self.trainer_mac  = new_mac
 		self.trainer_type = new_type
+		self.device_kind  = new_kind
 		persist.wattvibe_mac  = self.trainer_mac
 		persist.wattvibe_type = self.trainer_type
+		persist.wattvibe_kind = self.device_kind
 		persist.save()
-		self.desired = true
+		# Don't auto-connect — user must click Connect to connect to a new device
+		self.desired = false
 		if self.connected || self.connecting
-			self.status = "switching trainer"
+			self.status = "device selected"
 			self.ble.disconnect()
 		else
-			self.on_disconnected()
-			self.ensure_connection()
+			self.status = "device selected"
 		end
 		return true
 	end
@@ -318,8 +384,8 @@ class WattVibeDriver
 			end
 			scan_active = self.ble.scan_active
 		end
-		# Inject connected trainer using persisted name so it shows selected without a fresh scan
-		if self.connected && size(self.trainer_mac) == 12 && size(self.trainer_name) > 0
+		# Inject persisted device so it always appears in the list (not just when connected)
+		if size(self.trainer_mac) == 12 && size(self.trainer_name) > 0
 			var already_listed = false
 			for d: devs
 				if d["mac"] == self.trainer_mac  already_listed = true  end
@@ -333,8 +399,11 @@ class WattVibeDriver
 			"connected":    self.connected,
 			"connecting":   self.connecting,
 			"power":        self.current_power,
+			"current_hr":   self.current_hr,
 			"ftp":          self.ftp,
+			"max_hr":       self.max_hr,
 			"brightness":   self.brightness,
+			"device_kind":  self.device_kind,
 			"mock_active":  self.mock_active,
 			"trainer_mac":  self.trainer_mac,
 			"trainer_type": self.trainer_type,
@@ -384,6 +453,12 @@ if persist.find("wattvibe_name") == nil
 end
 if persist.find("wattvibe_type") == nil
 	persist.wattvibe_type = 0
+end
+if persist.find("wattvibe_kind") == nil
+	persist.wattvibe_kind = 0
+end
+if persist.find("wattvibe_maxhr") == nil
+	persist.wattvibe_maxhr = 190
 end
 
 var wattvibe_driver = WattVibeDriver()

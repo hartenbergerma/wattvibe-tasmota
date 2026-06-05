@@ -30,7 +30,7 @@ class WebHandler
 
 	def web_cmd()
 		var log_str = ""
-		for k: ["scan","ftp","bri","mac","atype","disconnect","connect","mock"]
+		for k: ["scan","ftp","bri","mac","atype","kind","maxhr","disconnect","connect","mock"]
 			if webserver.has_arg(k)
 				if size(log_str) > 0  log_str += ","  end
 				log_str += k + "=" + webserver.arg(k)
@@ -88,16 +88,27 @@ class WebHandler
 		if webserver.has_arg("ftp")
 			d.set_ftp(webserver.arg("ftp"))
 		end
+		if webserver.has_arg("maxhr")
+			d.set_max_hr(webserver.arg("maxhr"))
+		end
 		if webserver.has_arg("bri")
 			d.set_brightness_pct(webserver.arg("bri"))
+		end
+		if webserver.has_arg("kind") && !webserver.has_arg("mac")
+			# kind-only change: reconnect with new characteristic
+			d.set_device_kind(int(webserver.arg("kind")))
 		end
 		if webserver.has_arg("mac")
 			var mac   = webserver.arg("mac")
 			var atype = nil
+			var kind  = nil
 			if webserver.has_arg("atype")
 				atype = int(webserver.arg("atype"))
 			end
-			d.select_trainer(mac, atype)
+			if webserver.has_arg("kind")
+				kind = int(webserver.arg("kind"))
+			end
+			d.select_trainer(mac, atype, kind)
 		end
 		if webserver.has_arg("disconnect")
 			d.disconnect()
@@ -130,11 +141,22 @@ class WebHandler
 		webserver.content_send("button:hover{filter:brightness(1.2)}.rd{background:#c0392b}.gn{background:#27ae60}")
 		webserver.content_send("</style></head><body>")
 		webserver.content_send("<h1>WattVibe</h1>")
-		webserver.content_send("<div class='c'><div class='p'><span id='pw'>--</span> W<small id='st'>loading...</small></div></div>")
+		# Main metric display — val/unit updated by JS based on device_kind
+		webserver.content_send("<div class='c'><div class='p'><span id='val'>--</span> <span id='unit'>W</span><small id='st'>loading...</small></div></div>")
+		# Settings card — FTP row shown for power devices, MaxHR row for HR sensor
 		webserver.content_send("<div class='c'>")
-		webserver.content_send("<div class='r'><label>FTP (W)</label><input id='ftp' type='number' min='50' max='600' onchange='sp(this)' data-p='ftp'></div>")
+		webserver.content_send("<div class='r' id='row-ftp'><label>FTP (W)</label><input id='ftp' type='number' min='50' max='600' onchange='sp(this)' data-p='ftp'></div>")
+		webserver.content_send("<div class='r' id='row-maxhr' style='display:none'><label>Max HR (bpm)</label><input id='maxhr' type='number' min='100' max='220' onchange='sp(this)' data-p='maxhr'></div>")
 		webserver.content_send("<div class='r'><label>Brightness %</label><input id='bri' type='number' min='0' max='100' onchange='sp(this)' data-p='bri'></div>")
-		webserver.content_send("</div><div class='c'>")
+		webserver.content_send("</div>")
+		# Device card — kind selector + scan/connect/device picker
+		webserver.content_send("<div class='c'>")
+		webserver.content_send("<div class='r'><label>Device type</label>")
+		webserver.content_send("<select id='kind' onchange='sk()' style='width:auto;flex:1'>")
+		webserver.content_send("<option value='0'>Indoor Bike</option>")
+		webserver.content_send("<option value='1'>Rower</option>")
+		webserver.content_send("<option value='2'>HR Sensor</option>")
+		webserver.content_send("</select></div>")
 		webserver.content_send("<div class='r'>")
 		webserver.content_send("<button onclick='ac(this)' data-p='scan=1'>Scan</button>")
 		webserver.content_send("<button class='gn' onclick='ac(this)' data-p='connect=1'>Connect</button>")
@@ -145,26 +167,37 @@ class WebHandler
 		webserver.content_send("</div>")
 		webserver.content_send("<p style='text-align:center;margin:.5rem 0'><a href='/wattvibe/logs' style='color:#aaa;font-size:.85rem'>Debug logs</a></p>")
 		webserver.content_send("<script>")
-		webserver.content_send("var dt={};function g(id){return document.getElementById(id)}")
+		webserver.content_send("var dt={},busy=false;function g(id){return document.getElementById(id)}")
 		webserver.content_send("function cmd(p){fetch('/wattvibe/cmd?'+p).catch(function(){}).then(poll)}")
 		webserver.content_send("function ac(el){cmd(el.dataset.p)}")
 		webserver.content_send("function sp(el){cmd(el.dataset.p+'='+el.value)}")
-		webserver.content_send("function sd(s){var m=s.value;if(m)cmd('mac='+m+'&atype='+(dt[m]||0))}")
+		# sk: kind-only change (reconnects with new characteristic)
+		webserver.content_send("function sk(){cmd('kind='+g('kind').value)}")
+		# sd: device selection — always include current kind
+		webserver.content_send("function sd(s){if(busy)return;var m=s.value;if(m)cmd('mac='+m+'&atype='+(dt[m]||0)+'&kind='+g('kind').value)}")
 		webserver.content_send("function poll(){")
 		webserver.content_send("fetch('/wattvibe/status?_='+Date.now())")
 		webserver.content_send(".then(function(r){return r.json()})")
 		webserver.content_send(".then(function(d){")
-		webserver.content_send("g('pw').textContent=d.power;g('st').textContent=d.status;")
-		webserver.content_send("if(document.activeElement!==g('ftp'))g('ftp').value=d.ftp;")
+		# Switch display between watts and BPM based on device_kind
+		webserver.content_send("var hr=d.device_kind===2;")
+		webserver.content_send("g('val').textContent=hr?d.current_hr:d.power;")
+		webserver.content_send("g('unit').textContent=hr?'BPM':'W';")
+		webserver.content_send("g('st').textContent=d.status;")
+		webserver.content_send("g('row-ftp').style.display=hr?'none':'';")
+		webserver.content_send("g('row-maxhr').style.display=hr?'':'none';")
+		webserver.content_send("if(!hr&&document.activeElement!==g('ftp'))g('ftp').value=d.ftp;")
+		webserver.content_send("if(hr&&document.activeElement!==g('maxhr'))g('maxhr').value=d.max_hr;")
 		webserver.content_send("if(document.activeElement!==g('bri'))g('bri').value=Math.round(d.brightness*100/255);")
+		webserver.content_send("if(document.activeElement!==g('kind'))g('kind').value=d.device_kind;")
 		webserver.content_send("if(d.devices&&d.devices.length){")
 		webserver.content_send("var s=g('devs'),cv=s.value;")
-		webserver.content_send("while(s.firstChild)s.removeChild(s.firstChild);")
+		webserver.content_send("busy=true;while(s.firstChild)s.removeChild(s.firstChild);")
 		webserver.content_send("var o0=document.createElement('option');o0.value='';o0.textContent='-- select device --';s.appendChild(o0);")
 		webserver.content_send("d.devices.forEach(function(v){if(v.name&&v.name.indexOf('Device ')===0)return;")
 		webserver.content_send("dt[v.mac]=v.type;var o=document.createElement('option');")
 		webserver.content_send("o.value=v.mac;o.textContent=(v.name||v.mac);")
-		webserver.content_send("if(v.mac===cv||(cv===''&&v.mac===d.trainer_mac))o.selected=true;s.appendChild(o);});}")
+		webserver.content_send("if(v.mac===cv||(cv===''&&v.mac===d.trainer_mac))o.selected=true;s.appendChild(o);});busy=false;}")
 		webserver.content_send("}).catch(function(){});}")
 		webserver.content_send("setInterval(poll,1000);poll();")
 		webserver.content_send("</script></body></html>")
