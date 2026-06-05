@@ -30,7 +30,7 @@ class WebHandler
 
 	def web_cmd()
 		var log_str = ""
-		for k: ["scan","ftp","maxhr","pace2k","bri","mac","atype","kind","zones","disconnect","connect","mock"]
+		for k: ["scan","ftp","maxhr","pace2k","bri","mac","atype","kind","zones","disconnect","connect"]
 			if webserver.has_arg(k)
 				if size(log_str) > 0  log_str += ","  end
 				log_str += k + "=" + webserver.arg(k)
@@ -88,7 +88,6 @@ class WebHandler
 		if webserver.has_arg("bri")        d.set_brightness_pct(webserver.arg("bri"))   end
 		if webserver.has_arg("disconnect") d.disconnect()                               end
 		if webserver.has_arg("connect")    d.enable()                                   end
-		if webserver.has_arg("mock")       d.start_mock_cycle()                         end
 		if webserver.has_arg("kind") && !webserver.has_arg("mac")
 			d.set_device_kind(int(webserver.arg("kind")))
 		end
@@ -163,7 +162,6 @@ class WebHandler
 		webserver.content_send("<button onclick='ac(this)' data-p='scan=1'>Scan</button>")
 		webserver.content_send("<button class='gn' onclick='ac(this)' data-p='connect=1'>Connect</button>")
 		webserver.content_send("<button class='rd' onclick='ac(this)' data-p='disconnect=1'>Disconnect</button>")
-		webserver.content_send("<button onclick='ac(this)' data-p='mock=1'>Mock</button>")
 		webserver.content_send("</div>")
 		webserver.content_send("<select id='devs' onchange='sd(this)'><option value=''>-- scan first --</option></select>")
 		webserver.content_send("</div>")

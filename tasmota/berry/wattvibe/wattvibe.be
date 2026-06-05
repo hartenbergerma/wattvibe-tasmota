@@ -21,8 +21,6 @@ class WattVibeDriver
 	var max_hr
 	var pace_2k         # reference 500m split in seconds (e.g. 130 = 2:10/500m)
 	var brightness
-	var mock_active
-	var mock_step
 	var profile_name
 	var logs
 	var log_limit
@@ -36,8 +34,6 @@ class WattVibeDriver
 		self.current_hr     = 0
 		self.current_pace   = 0
 		self.retry_timer_id = "wv_retry"
-		self.mock_active    = false
-		self.mock_step      = 0
 		self.profile_name   = "ftms-bike"
 		self.logs           = []
 		self.log_limit      = 120
@@ -222,29 +218,23 @@ class WattVibeDriver
 
 	def on_power(power)
 		self.current_power = power
-		if !self.mock_active
-			var z = self.light.zone_for(power, self.ftp)
-			self.add_log("on_power: " + str(power) + "W -> hue=" + str(z[0]) + " sat=" + str(z[1]))
-			self.light.set_color(z[0], z[1], self.brightness)
-		end
+		var z = self.light.zone_for(power, self.ftp)
+		self.add_log("on_power: " + str(power) + "W -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+		self.light.set_color(z[0], z[1], self.brightness)
 	end
 
 	def on_hr(hr)
 		self.current_hr = hr
-		if !self.mock_active
-			var z = self.light.zone_for_hr(hr, self.max_hr)
-			self.add_log("on_hr: " + str(hr) + "bpm -> hue=" + str(z[0]) + " sat=" + str(z[1]))
-			self.light.set_color(z[0], z[1], self.brightness)
-		end
+		var z = self.light.zone_for_hr(hr, self.max_hr)
+		self.add_log("on_hr: " + str(hr) + "bpm -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+		self.light.set_color(z[0], z[1], self.brightness)
 	end
 
 	def on_pace(pace)
 		self.current_pace = pace
-		if !self.mock_active
-			var z = self.light.zone_for_pace(pace, self.pace_2k)
-			self.add_log("on_pace: " + str(pace) + "s/500m -> hue=" + str(z[0]) + " sat=" + str(z[1]))
-			self.light.set_color(z[0], z[1], self.brightness)
-		end
+		var z = self.light.zone_for_pace(pace, self.pace_2k)
+		self.add_log("on_pace: " + str(pace) + "s/500m -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+		self.light.set_color(z[0], z[1], self.brightness)
 	end
 
 	def on_ble_error(error)
@@ -276,52 +266,6 @@ class WattVibeDriver
 		self.add_log("scan: start")
 		self.status = "scanning"
 		self.ble.start_scan()
-	end
-
-	# --- Mock demo ---
-
-	def start_mock_cycle()
-		self.mock_active = true
-		self.mock_step   = 0
-		self.status      = "mock demo"
-		self.light.set_power_bri(true, self.brightness)
-		self.mock_cycle_step()
-	end
-
-	def stop_mock_cycle()
-		self.mock_active = false
-		self.mock_step   = 0
-		if self.connected
-			self.status = "connected"
-		elif self.connecting
-			self.status = "connecting"
-		else
-			self.status = "disconnected"
-		end
-	end
-
-	def mock_cycle_step()
-		if !self.mock_active
-			return
-		end
-		var colors = LightController.ZONE_COLORS
-		if self.mock_step >= size(colors)
-			self.stop_mock_cycle()
-			if self.connected
-				if self.device_kind == 2
-					self.light.apply_hr_zone(self.current_hr, self.max_hr, self.brightness)
-				elif self.device_kind == 1
-					self.light.apply_pace_zone(self.current_pace, self.pace_2k, self.brightness)
-				else
-					self.light.apply_zone(self.current_power, self.ftp, self.brightness)
-				end
-			end
-			return
-		end
-		var c = colors[self.mock_step]
-		self.light.set_color(c[0], c[1], self.brightness)
-		self.mock_step += 1
-		tasmota.set_timer(900, / -> self.mock_cycle_step(), "wv_mock")
 	end
 
 	# --- Settings ---
@@ -463,6 +407,14 @@ class WattVibeDriver
 				devs.push({"mac": self.trainer_mac, "name": self.trainer_name, "type": self.trainer_type, "rssi": 0})
 			end
 		end
+		var z
+		if self.device_kind == 2
+			z = self.light.zone_for_hr(self.current_hr, self.max_hr)
+		elif self.device_kind == 1
+			z = self.light.zone_for_pace(self.current_pace, self.pace_2k)
+		else
+			z = self.light.zone_for(self.current_power, self.ftp)
+		end
 		return {
 			"status":       self.status,
 			"connected":    self.connected,
@@ -475,14 +427,15 @@ class WattVibeDriver
 			"pace_2k":      self.pace_2k,
 			"brightness":   self.brightness,
 			"device_kind":  self.device_kind,
-			"mock_active":  self.mock_active,
 			"trainer_mac":  self.trainer_mac,
 			"trainer_type": self.trainer_type,
 			"scan_active":  scan_active,
 			"devices":      devs,
 			"zones_pwr":    self.light.pwr_thresholds,
 			"zones_hr":     self.light.hr_thresholds,
-			"zones_pace":   self.light.pace_thresholds
+			"zones_pace":   self.light.pace_thresholds,
+			"zone_hue":     z[0],
+			"zone_sat":     z[1]
 		}
 	end
 

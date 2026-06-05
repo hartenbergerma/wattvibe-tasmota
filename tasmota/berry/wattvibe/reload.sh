@@ -1,5 +1,5 @@
 #!/bin/bash
-HOST=192.168.178.30
+HOST="wattvibe"
 
 curl -s -F 'file=@autoexec.be'        "http://$HOST/ufsu" && echo "" && \
 curl -s -F 'file=@wattvibe_light.be' "http://$HOST/ufsu" && echo "" && \
