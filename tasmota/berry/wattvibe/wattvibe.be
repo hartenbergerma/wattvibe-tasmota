@@ -113,6 +113,7 @@ class WattVibeDriver
 		self.connecting = false
 		self.status     = "connected (" + self.profile_name + ")"
 		self.add_log("state: connected")
+		self.light.save_state()
 		self.light.set_power_bri(true, self.brightness)
 	end
 
@@ -121,7 +122,7 @@ class WattVibeDriver
 		self.connecting    = false
 		self.current_power = 0
 		self.add_log("state: disconnected")
-		self.light.set_power(false)
+		self.light.restore_state()
 		if self.ble == nil || !self.ble.scan_active
 			self.status = "disconnected"
 		end
@@ -387,11 +388,3 @@ end
 
 var wattvibe_driver = WattVibeDriver()
 tasmota.add_driver(wattvibe_driver)
-
-
-# try
-#   mdns('wattvibe', '-', '-')
-# except .. as e, m
-#   print("mDNS not available: " + str(m))
-# end
-

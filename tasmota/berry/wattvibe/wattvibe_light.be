@@ -3,10 +3,10 @@ import light
 class LightController
 	static ZONES = [
 		{"name":"Recovery",  "upper":0.60, "hue":0,   "sat":0},
-		{"name":"Endurance", "upper":0.76, "hue":210, "sat":178},
-		{"name":"Tempo",     "upper":0.90, "hue":120, "sat":153},
-		{"name":"Threshold", "upper":1.05, "hue":54,  "sat":230},
-		{"name":"VO2 Max",   "upper":1.18, "hue":28,  "sat":230},
+		{"name":"Endurance", "upper":0.76, "hue":210, "sat":255},
+		{"name":"Tempo",     "upper":0.90, "hue":120, "sat":255},
+		{"name":"Threshold", "upper":1.05, "hue":54,  "sat":255},
+		{"name":"VO2 Max",   "upper":1.18, "hue":28,  "sat":255},
 		{"name":"Anaerobic", "upper":999.0,"hue":0,   "sat":255}
 	]
 
@@ -14,8 +14,27 @@ class LightController
 	var last_hue
 	var last_sat
 	var last_bri
+	var saved_state
 
 	def init()
+		self.last_power  = nil
+		self.last_hue    = nil
+		self.last_sat    = nil
+		self.last_bri    = nil
+		self.saved_state = nil
+	end
+
+	def save_state()
+		self.saved_state = light.get()
+	end
+
+	def restore_state()
+		if self.saved_state != nil
+			light.set(self.saved_state)
+			self.saved_state = nil
+		else
+			light.set({"power": false})
+		end
 		self.last_power = nil
 		self.last_hue   = nil
 		self.last_sat   = nil
