@@ -80,8 +80,8 @@ class BLEHandler
 			var hr = self.parse_hr_measurement()
 			if hr != nil  self.driver.on_hr(hr)  end
 		elif kind == 1
-			var power = self.parse_power_rower()
-			if power != nil  self.driver.on_power(power)  end
+			var pace = self.parse_pace_rower()
+			if pace != nil  self.driver.on_pace(pace)  end
 		else
 			var power = self.parse_power_indoor_bike()
 			if power != nil  self.driver.on_power(power)  end
@@ -126,6 +126,23 @@ class BLEHandler
 		if (flags & 0x0020) == 0  return nil  end  # Instantaneous Power not present
 		if pos + 1 > dlen         return nil  end
 		return self.cbuf.geti(pos, 2)              # SINT16, Watts
+	end
+
+	# Rower Instantaneous Pace (chr 0x2AD1) - FTMS spec §4.8, Table 4.9
+	# Pace field is at flag bit 3 (1 = present), UINT16, seconds per 500m.
+	def parse_pace_rower()
+		var dlen = self.cbuf[0]
+		if dlen < 2  return nil  end
+		var flags = self.cbuf[1] | (self.cbuf[2] << 8)
+		var pos   = 3
+
+		if (flags & 0x0001) == 0  pos += 3  end  # Stroke Rate (UINT8) + Stroke Count (UINT16)
+		if (flags & 0x0002) != 0  pos += 1  end  # Average Stroke Rate
+		if (flags & 0x0004) != 0  pos += 3  end  # Total Distance
+
+		if (flags & 0x0008) == 0  return nil  end  # Instantaneous Pace not present
+		if pos + 1 > dlen         return nil  end
+		return self.cbuf[pos] | (self.cbuf[pos+1] << 8)  # UINT16, seconds per 500m
 	end
 
 	# Heart Rate Measurement (chr 0x2A37) - Bluetooth GATT assigned numbers
