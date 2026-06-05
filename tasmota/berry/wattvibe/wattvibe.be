@@ -1,0 +1,358 @@
+import persist
+import string
+
+class WattVibeDriver
+	var ble
+	var light
+	var web
+	var connected
+	var connecting
+	var desired
+	var status
+	var current_power
+	var retry_timer_id
+	var trainer_mac
+	var trainer_type
+	var ftp
+	var brightness
+	var mock_active
+	var mock_step
+	var profile_name
+	var logs
+	var log_limit
+
+	def init()
+		self.connected      = false
+		self.connecting     = false
+		self.desired        = true
+		self.status         = "idle"
+		self.current_power  = 0
+		self.retry_timer_id = "wv_retry"
+		self.mock_active    = false
+		self.mock_step      = 0
+		self.profile_name   = "ftms"
+		self.logs           = []
+		self.log_limit      = 120
+
+		self.ftp          = int(persist.find("wattvibe_ftp", 300))
+		self.brightness   = int(persist.find("wattvibe_brightness", 180))
+		self.trainer_mac  = persist.find("wattvibe_mac", "")
+		self.trainer_type = int(persist.find("wattvibe_type", 0))
+
+		self.light = LightController()
+		self.web   = WebHandler(self)
+
+		self.add_log("init: driver loaded")
+		self.status = "starting"
+		tasmota.set_timer(1000, /-> self.start_ble())
+	end
+
+	def start_ble()
+		# On cold boot BLE stack needs ~8s to be ready; on hot-reload millis is already large
+		var ms = tasmota.millis()
+		if ms < 8000
+			self.add_log("init: waiting for BLE (" + str(ms) + "ms)")
+			tasmota.set_timer(8000 - ms + 500, /-> self.start_ble())
+			return
+		end
+		try
+			self.ble = BLEHandler(self)
+			self.add_log("init: BLE ready")
+			self.status = "ready"
+			tasmota.set_timer(2000, /-> self.ensure_connection(), self.retry_timer_id)
+		except .. as e, m
+			self.ble = nil
+			self.add_log("init: BLE init failed (" + str(e) + ": " + str(m) + ") retrying in 3s")
+			self.status = "BLE init failed"
+			tasmota.set_timer(3000, /-> self.start_ble())
+		end
+	end
+
+	def ensure_connection()
+		if self.desired && !self.connected && !self.connecting && self.ble.valid_mac(self.trainer_mac)
+			self.connect()
+		end
+		tasmota.set_timer(2000, / -> self.ensure_connection(), self.retry_timer_id)
+	end
+
+	def connect()
+		if !self.ble.valid_mac(self.trainer_mac)
+			self.status = "no trainer selected"
+			self.add_log("connect: no device selected")
+			return
+		end
+		self.connecting   = true
+		self.profile_name = "ftms"
+		self.status       = "connecting"
+		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type))
+		self.ble.connect(self.trainer_mac, self.trainer_type)
+	end
+
+	def disconnect()
+		self.desired = false
+		self.add_log("disconnect: requested")
+		if self.connected || self.connecting
+			self.status = "disconnecting"
+			self.ble.disconnect()
+		else
+			self.on_disconnected()
+		end
+	end
+
+	def enable()
+		self.desired = true
+		self.ensure_connection()
+	end
+
+	# --- BLE callbacks ---
+
+	def on_connected()
+		self.connected  = true
+		self.connecting = false
+		self.status     = "connected (" + self.profile_name + ")"
+		self.add_log("state: connected")
+		self.light.set_power_bri(true, self.brightness)
+	end
+
+	def on_disconnected()
+		self.connected     = false
+		self.connecting    = false
+		self.status        = "disconnected"
+		self.current_power = 0
+		self.add_log("state: disconnected")
+		self.light.set_power(false)
+	end
+
+	def on_power(power)
+		self.current_power = power
+		if !self.mock_active
+			var z = self.light.zone_for(power, self.ftp)
+			self.add_log("on_power: " + str(power) + "W -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+			self.light.set_color(z[0], z[1], self.brightness)
+		end
+	end
+
+	def on_ble_error(error)
+		self.connecting = false
+		self.status     = "error " + str(error)
+	end
+
+	def on_scan_done()
+		var n = size(self.ble.scanned_order)
+		self.add_log("scan: done, devices=" + str(n))
+		self.status = "scan done: " + str(n) + " device(s)"
+		if self.desired && !self.connected && !self.connecting && self.ble.valid_mac(self.trainer_mac)
+			self.ensure_connection()
+		end
+		if self.ble.scan_prev_desired
+			return
+		end
+		if self.connected
+			self.status = "connected"
+		elif self.connecting
+			self.status = "connecting"
+		else
+			self.status = "disconnected"
+		end
+	end
+
+	# --- Scan ---
+
+	def start_scan()
+		self.add_log("scan: start")
+		self.status = "scanning"
+		self.ble.start_scan()
+	end
+
+	# --- Mock demo ---
+
+	def start_mock_cycle()
+		self.mock_active = true
+		self.mock_step   = 0
+		self.status      = "mock demo"
+		self.light.set_power_bri(true, self.brightness)
+		self.mock_cycle_step()
+	end
+
+	def stop_mock_cycle()
+		self.mock_active = false
+		self.mock_step   = 0
+		if self.connected
+			self.status = "connected"
+		elif self.connecting
+			self.status = "connecting"
+		else
+			self.status = "disconnected"
+		end
+	end
+
+	def mock_cycle_step()
+		if !self.mock_active
+			return
+		end
+		var colors = []
+		for z: LightController.ZONES
+			colors.push([z["hue"], z["sat"]])
+		end
+		if self.mock_step >= size(colors)
+			self.stop_mock_cycle()
+			if self.connected
+				self.light.apply_zone(self.current_power, self.ftp, self.brightness)
+			end
+			return
+		end
+		var c = colors[self.mock_step]
+		self.light.set_color(c[0], c[1], self.brightness)
+		self.mock_step += 1
+		tasmota.set_timer(900, / -> self.mock_cycle_step(), "wv_mock")
+	end
+
+	# --- Settings ---
+
+	def set_ftp(v)
+		var n = int(v)
+		if n < 50
+			n = 50
+		elif n > 600
+			n = 600
+		end
+		self.ftp = n
+		persist.wattvibe_ftp = n
+		persist.save()
+	end
+
+	def set_brightness(v)
+		var n = int(v)
+		if n < 0
+			n = 0
+		elif n > 255
+			n = 255
+		end
+		self.brightness = n
+		persist.wattvibe_brightness = n
+		persist.save()
+	end
+
+	def set_brightness_pct(v)
+		var pct = int(v)
+		if pct < 0
+			pct = 0
+		elif pct > 100
+			pct = 100
+		end
+		var bri = int((pct * 255 + 50) / 100)
+		if bri < 0
+			bri = 0
+		elif bri > 255
+			bri = 255
+		end
+		self.set_brightness(bri)
+	end
+
+	def brightness_pct()
+		return int((self.brightness * 100 + 127) / 255)
+	end
+
+	def select_trainer(mac, atype)
+		if !self.ble.valid_mac(mac)
+			self.add_log("select: invalid mac " + str(mac))
+			return false
+		end
+		if atype == nil
+			if self.ble.scanned[mac] != nil
+				atype = self.ble.scanned[mac]["type"]
+			else
+				atype = self.trainer_type
+			end
+		end
+		var new_mac  = string.toupper(mac)
+		var new_type = int(atype)
+		self.add_log("select: " + new_mac + " type=" + str(new_type))
+		if new_mac == self.trainer_mac && (self.connected || self.connecting)
+			return true
+		end
+		self.trainer_mac  = new_mac
+		self.trainer_type = new_type
+		persist.wattvibe_mac  = self.trainer_mac
+		persist.wattvibe_type = self.trainer_type
+		persist.save()
+		self.desired = true
+		if self.connected || self.connecting
+			self.status = "switching trainer"
+			self.ble.disconnect()
+		else
+			self.on_disconnected()
+			self.ensure_connection()
+		end
+		return true
+	end
+
+	# --- Status ---
+
+	def get_status_map()
+		var devs = []
+		var scan_active = false
+		if self.ble != nil
+			for mac: self.ble.scanned_order
+				var d = self.ble.scanned[mac]
+				devs.push({"mac": d["mac"], "name": d["name"], "type": d["type"], "rssi": d["rssi"]})
+			end
+			scan_active = self.ble.scan_active
+		end
+		return {
+			"status":       self.status,
+			"connected":    self.connected,
+			"connecting":   self.connecting,
+			"power":        self.current_power,
+			"ftp":          self.ftp,
+			"brightness":   self.brightness,
+			"mock_active":  self.mock_active,
+			"trainer_mac":  self.trainer_mac,
+			"trainer_type": self.trainer_type,
+			"scan_active":  scan_active,
+			"devices":      devs
+		}
+	end
+
+	def add_log(msg)
+		self.logs.push(msg)
+		if size(self.logs) > self.log_limit
+			self.logs.remove(0)
+		end
+	end
+
+	# --- Tasmota driver interface ---
+
+	def web_add_main_button()
+		self.web.web_add_main_button()
+	end
+
+	def web_add_handler()
+		self.web.ensure_handlers()
+	end
+
+	def every_50ms()
+		if self.ble != nil
+			self.ble.loop()
+		end
+	end
+
+	def every_second()
+	end
+end
+
+if persist.find("wattvibe_ftp") == nil
+	persist.wattvibe_ftp = 300
+end
+if persist.find("wattvibe_brightness") == nil
+	persist.wattvibe_brightness = 180
+end
+if persist.find("wattvibe_mac") == nil
+	persist.wattvibe_mac = ""
+end
+if persist.find("wattvibe_type") == nil
+	persist.wattvibe_type = 0
+end
+
+var wattvibe_driver = WattVibeDriver()
+tasmota.add_driver(wattvibe_driver)
