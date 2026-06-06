@@ -20,7 +20,6 @@ class WattVibeDriver
 	var ftp
 	var max_hr
 	var pace_2k         # reference 500m split in seconds (e.g. 130 = 2:10/500m)
-	var brightness
 	var profile_name
 	var logs
 	var log_limit
@@ -38,10 +37,9 @@ class WattVibeDriver
 		self.logs           = []
 		self.log_limit      = 120
 
-		self.ftp          = int(persist.find("wattvibe_ftp",        300))
-		self.max_hr       = int(persist.find("wattvibe_maxhr",      190))
-		self.pace_2k      = int(persist.find("wattvibe_pace2k",     130))
-		self.brightness   = int(persist.find("wattvibe_brightness", 180))
+		self.ftp          = int(persist.find("wattvibe_ftp",    300))
+		self.max_hr       = int(persist.find("wattvibe_maxhr",  190))
+		self.pace_2k      = int(persist.find("wattvibe_pace2k", 130))
 		self.trainer_mac  = persist.find("wattvibe_mac",  "")
 		self.trainer_name = persist.find("wattvibe_name", "")
 		self.trainer_type = int(persist.find("wattvibe_type", 0))
@@ -54,7 +52,7 @@ class WattVibeDriver
 		self.apply_saved_thresholds()
 
 		# Start with white light
-		self.light.set_color(0, 0, self.brightness)
+		self.light.set_color(0, 0)
 
 		self.add_log("init: driver loaded")
 		self.status = "starting"
@@ -197,7 +195,7 @@ class WattVibeDriver
 		self.connecting = false
 		self.status     = "connected (" + self.profile_name + ")"
 		self.add_log("state: connected")
-		self.light.set_power_bri(true, self.brightness)
+		self.light.set_power(true)
 	end
 
 	def on_disconnected()
@@ -209,7 +207,7 @@ class WattVibeDriver
 		self.current_pace  = 0
 		self.add_log("state: disconnected")
 		if was_connected
-			self.light.set_color(0, 0, self.brightness)
+			self.light.set_color(0, 0)
 		end
 		if self.ble == nil || !self.ble.scan_active
 			self.status = "disconnected"
@@ -220,21 +218,21 @@ class WattVibeDriver
 		self.current_power = power
 		var z = self.light.zone_for(power, self.ftp)
 		self.add_log("on_power: " + str(power) + "W -> hue=" + str(z[0]) + " sat=" + str(z[1]))
-		self.light.set_color(z[0], z[1], self.brightness)
+		self.light.set_color(z[0], z[1])
 	end
 
 	def on_hr(hr)
 		self.current_hr = hr
 		var z = self.light.zone_for_hr(hr, self.max_hr)
 		self.add_log("on_hr: " + str(hr) + "bpm -> hue=" + str(z[0]) + " sat=" + str(z[1]))
-		self.light.set_color(z[0], z[1], self.brightness)
+		self.light.set_color(z[0], z[1])
 	end
 
 	def on_pace(pace)
 		self.current_pace = pace
 		var z = self.light.zone_for_pace(pace, self.pace_2k)
 		self.add_log("on_pace: " + str(pace) + "s/500m -> hue=" + str(z[0]) + " sat=" + str(z[1]))
-		self.light.set_color(z[0], z[1], self.brightness)
+		self.light.set_color(z[0], z[1])
 	end
 
 	def on_ble_error(error)
@@ -295,29 +293,6 @@ class WattVibeDriver
 		self.pace_2k = n
 		persist.wattvibe_pace2k = n
 		persist.save()
-	end
-
-	def set_brightness(v)
-		var n = int(v)
-		if n < 0    n = 0    end
-		if n > 255  n = 255  end
-		self.brightness = n
-		persist.wattvibe_brightness = n
-		persist.save()
-	end
-
-	def set_brightness_pct(v)
-		var pct = int(v)
-		if pct < 0    pct = 0    end
-		if pct > 100  pct = 100  end
-		var bri = int((pct * 255 + 50) / 100)
-		if bri < 0    bri = 0    end
-		if bri > 255  bri = 255  end
-		self.set_brightness(bri)
-	end
-
-	def brightness_pct()
-		return int((self.brightness * 100 + 127) / 255)
 	end
 
 	def set_device_kind(k)
@@ -425,7 +400,6 @@ class WattVibeDriver
 			"ftp":          self.ftp,
 			"max_hr":       self.max_hr,
 			"pace_2k":      self.pace_2k,
-			"brightness":   self.brightness,
 			"device_kind":  self.device_kind,
 			"trainer_mac":  self.trainer_mac,
 			"trainer_type": self.trainer_type,
@@ -466,9 +440,8 @@ class WattVibeDriver
 	end
 end
 
-if persist.find("wattvibe_ftp")        == nil  persist.wattvibe_ftp        = 300   end
-if persist.find("wattvibe_brightness") == nil  persist.wattvibe_brightness = 180   end
-if persist.find("wattvibe_mac")        == nil  persist.wattvibe_mac        = ""    end
+if persist.find("wattvibe_ftp")  == nil  persist.wattvibe_ftp  = 300  end
+if persist.find("wattvibe_mac")  == nil  persist.wattvibe_mac  = ""   end
 if persist.find("wattvibe_name")       == nil  persist.wattvibe_name       = ""    end
 if persist.find("wattvibe_type")       == nil  persist.wattvibe_type       = 0     end
 if persist.find("wattvibe_kind")       == nil  persist.wattvibe_kind       = 0     end

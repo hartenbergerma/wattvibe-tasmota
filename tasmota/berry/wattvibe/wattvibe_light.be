@@ -24,7 +24,6 @@ class LightController
 	var last_power
 	var last_hue
 	var last_sat
-	var last_bri
 
 	def init()
 		self.pwr_thresholds  = self.DEFAULT_PWR_THRESHOLDS
@@ -33,32 +32,21 @@ class LightController
 		self.last_power = nil
 		self.last_hue   = nil
 		self.last_sat   = nil
-		self.last_bri   = nil
 	end
 
-	def set_power_bri(power, bri)
-		if self.last_power == power && self.last_bri == bri
-			return
-		end
-		light.set({"power": power, "bri": bri})
-		self.last_power = power
-		self.last_bri   = bri
-	end
-
-	def set_color(hue, sat, bri)
-		if self.last_power == true && self.last_hue == hue && self.last_sat == sat && self.last_bri == bri
+	def set_color(hue, sat)
+		if self.last_power == true && self.last_hue == hue && self.last_sat == sat
 			return
 		end
 		if sat == 0
 			# Use CT mode to engage the white LED channel instead of RGB mixing
-			light.set({"power": true, "ct": 250, "bri": bri})
+			light.set({"power": true, "ct": 250})
 		else
-			light.set({"power": true, "hue": hue, "sat": sat, "bri": bri})
+			light.set({"power": true, "hue": hue, "sat": sat})
 		end
 		self.last_power = true
 		self.last_hue   = hue
 		self.last_sat   = sat
-		self.last_bri   = bri
 	end
 
 	def set_power(power)
@@ -104,18 +92,18 @@ class LightController
 		return self.ZONE_COLORS[idx]
 	end
 
-	def apply_zone(power, ftp, bri)
+	def apply_zone(power, ftp)
 		var z = self.zone_for(power, ftp)
-		self.set_color(z[0], z[1], bri)
+		self.set_color(z[0], z[1])
 	end
 
-	def apply_hr_zone(hr, max_hr, bri)
+	def apply_hr_zone(hr, max_hr)
 		var z = self.zone_for_hr(hr, max_hr)
-		self.set_color(z[0], z[1], bri)
+		self.set_color(z[0], z[1])
 	end
 
-	def apply_pace_zone(pace, pace_2k, bri)
+	def apply_pace_zone(pace, pace_2k)
 		var z = self.zone_for_pace(pace, pace_2k)
-		self.set_color(z[0], z[1], bri)
+		self.set_color(z[0], z[1])
 	end
 end
