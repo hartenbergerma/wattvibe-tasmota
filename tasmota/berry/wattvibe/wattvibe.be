@@ -48,8 +48,10 @@ class WattVibeDriver
 		self.light = LightController()
 		self.web   = WebHandler(self)
 
-		# Apply any persisted custom zone thresholds
+		# Apply any persisted custom zone thresholds and colors
 		self.apply_saved_thresholds()
+		var cs = persist.find("wattvibe_zcolors", nil)
+		if cs != nil  self.apply_saved_colors(cs)  end
 
 		# Start with white light
 		self.light.set_color(0, 0)
@@ -101,6 +103,32 @@ class WattVibeDriver
 			var t = self.thresholds_from_str(s)
 			if t != nil  self.light.pace_thresholds = t  end
 		end
+	end
+
+	def apply_saved_colors(s)
+		try
+			var parts = string.split(s, ",")
+			if size(parts) != 12  return  end
+			var colors = []
+			for i: 0..5
+				colors.push([int(parts[i*2]), int(parts[i*2+1])])
+			end
+			self.light.zone_colors = colors
+		except ..
+		end
+	end
+
+	def set_zone_colors(pairs)
+		if size(pairs) != 6  return  end
+		self.light.zone_colors = pairs
+		var s = ""
+		for i: 0..5
+			if i > 0  s += ","  end
+			s += str(int(pairs[i][0])) + "," + str(int(pairs[i][1]))
+		end
+		persist.wattvibe_zcolors = s
+		persist.save()
+		self.add_log("zone colors saved")
 	end
 
 	def set_zone_thresholds(kind, int_list)
@@ -161,11 +189,11 @@ class WattVibeDriver
 		end
 		self.connecting = true
 		if self.device_kind == 2
-			self.profile_name = "heart-rate"
+			self.profile_name = "heart rate"
 		elif self.device_kind == 1
-			self.profile_name = "ftms-rower"
+			self.profile_name = "rower"
 		else
-			self.profile_name = "ftms-bike"
+			self.profile_name = "bike trainer"
 		end
 		self.status = "connecting"
 		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type) + " kind=" + str(self.device_kind))
@@ -323,15 +351,31 @@ class WattVibeDriver
 			self.add_log("select: invalid mac " + str(mac))
 			return false
 		end
+		var scanned_dev = self.ble.scanned[mac]
 		if atype == nil
-			if self.ble.scanned[mac] != nil
-				atype = self.ble.scanned[mac]["type"]
+			if scanned_dev != nil
+				atype = scanned_dev["type"]
 			else
 				atype = self.trainer_type
 			end
 		end
 		if kind == nil
-			kind = self.device_kind
+			if scanned_dev != nil
+				var dk = scanned_dev["kind"]
+				if dk != nil && dk >= 0
+					kind = dk
+				else
+					kind = self.device_kind
+				end
+			else
+				kind = self.device_kind
+			end
+		end
+		# Reject devices that advertise non-fitness service UUIDs
+		if scanned_dev != nil && scanned_dev["kind"] == -2
+			self.status = "Unsupported Device Type"
+			self.add_log("select: unsupported device " + mac)
+			return false
 		end
 		var new_mac  = string.toupper(mac)
 		var new_type = int(atype)
@@ -369,7 +413,7 @@ class WattVibeDriver
 		if self.ble != nil
 			for mac: self.ble.scanned_order
 				var d = self.ble.scanned[mac]
-				devs.push({"mac": d["mac"], "name": d["name"], "type": d["type"], "rssi": d["rssi"]})
+				devs.push({"mac": d["mac"], "name": d["name"], "type": d["type"], "rssi": d["rssi"], "kind": d["kind"]})
 			end
 			scan_active = self.ble.scan_active
 		end
@@ -409,7 +453,8 @@ class WattVibeDriver
 			"zones_hr":     self.light.hr_thresholds,
 			"zones_pace":   self.light.pace_thresholds,
 			"zone_hue":     z[0],
-			"zone_sat":     z[1]
+			"zone_sat":     z[1],
+			"zone_colors":  self.light.zone_colors
 		}
 	end
 

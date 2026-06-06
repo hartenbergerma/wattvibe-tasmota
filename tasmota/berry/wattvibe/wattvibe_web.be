@@ -31,7 +31,7 @@ class WebHandler
 
 	def web_cmd()
 		var log_str = ""
-		for k: ["scan","ftp","maxhr","pace2k","mac","atype","kind","zones","disconnect","connect"]
+		for k: ["scan","ftp","maxhr","pace2k","mac","atype","kind","zones","zcolors","disconnect","connect"]
 			if webserver.has_arg(k)
 				if size(log_str) > 0  log_str += ","  end
 				log_str += k + "=" + webserver.arg(k)
@@ -115,6 +115,15 @@ class WebHandler
 				end
 			end
 		end
+		if webserver.has_arg("zcolors")
+			# format: "h0,s0,h1,s1,h2,s2,h3,s3,h4,s4,h5,s5"
+			var parts = string.split(webserver.arg("zcolors"), ",")
+			if size(parts) == 12
+				var pairs = []
+				for i: 0..5  pairs.push([int(parts[i*2]), int(parts[i*2+1])])  end
+				d.set_zone_colors(pairs)
+			end
+		end
 	end
 
 	def web_page()
@@ -136,8 +145,9 @@ class WebHandler
 		webserver.content_send("button{background:#1fa3ec;color:#fff;border:none;border-radius:.3rem;padding:.5rem .8rem;cursor:pointer;font-size:.9rem;flex:1}")
 		webserver.content_send("button:hover{filter:brightness(1.2)}.rd{background:#c0392b}.gn{background:#27ae60}.sm{flex:0 0 auto;background:#555;font-size:.8rem;padding:.35rem .6rem}")
 		webserver.content_send(".ze{border-top:1px solid #333;margin-top:.5rem;padding-top:.75rem}.ze label{width:5rem}.ze input{width:5rem}.ze small{opacity:.5;font-size:.8rem}")
+		webserver.content_send(".zc{border-top:1px solid #333;margin-top:.5rem;padding-top:.75rem}.zc label{width:6rem;opacity:.7;font-size:.9rem}.zc input[type=color]{width:2.5rem;height:2rem;border:none;background:none;cursor:pointer;flex:0 0 auto;padding:0;border-radius:.25rem}")
 		webserver.content_send("input[type=range]{flex:1;accent-color:#1fa3ec;cursor:pointer}")
-		webserver.content_send(".info{background:none;border:1px solid #555;color:#aaa;border-radius:50%;width:1.4rem;height:1.4rem;font-size:.75rem;padding:0;flex:0 0 auto;cursor:pointer;line-height:1.4rem;text-align:center}")
+		webserver.content_send(".info{background:none;border:none;color:#aaa;border-radius:50%;width:1.4rem;height:1.4rem;font-size:.75rem;padding:0;flex:0 0 auto;cursor:pointer;line-height:1.4rem;text-align:center}")
 		webserver.content_send("#tip{position:fixed;background:#2a2a2a;color:#eee;border:1px solid #666;border-radius:.4rem;padding:.6rem .8rem;font-size:.85rem;max-width:260px;line-height:1.5;z-index:999;display:none;box-shadow:0 3px 12px rgba(0,0,0,.6)}")
 		webserver.content_send("</style></head><body>")
 		webserver.content_send("<h1>WattVibe</h1>")
@@ -151,17 +161,25 @@ class WebHandler
 		# Zone editor (inline in settings card)
 		webserver.content_send("<div class='ze' id='ze' style='display:none'>")
 		webserver.content_send("<div class='r'><strong id='ze-title'>Adjust Zones</strong></div>")
-		webserver.content_send("<div class='r'><label>Z1→Z2 %</label><input id='zt1' type='number' min='1' max='999'><small id='zl1'></small></div>")
-		webserver.content_send("<div class='r'><label>Z2→Z3 %</label><input id='zt2' type='number' min='1' max='999'><small id='zl2'></small></div>")
-		webserver.content_send("<div class='r'><label>Z3→Z4 %</label><input id='zt3' type='number' min='1' max='999'><small id='zl3'></small></div>")
-		webserver.content_send("<div class='r'><label>Z4→Z5 %</label><input id='zt4' type='number' min='1' max='999'><small id='zl4'></small></div>")
-		webserver.content_send("<div class='r'><label>Z5→Z6 %</label><input id='zt5' type='number' min='1' max='999'><small id='zl5'></small></div>")
+		webserver.content_send("<div class='r'><label id='zl1'></label><input id='zt1' type='number' min='1' max='999'><span style='opacity:.7;font-size:.9rem'>%</span></div>")
+		webserver.content_send("<div class='r'><label id='zl2'></label><input id='zt2' type='number' min='1' max='999'><span style='opacity:.7;font-size:.9rem'>%</span></div>")
+		webserver.content_send("<div class='r'><label id='zl3'></label><input id='zt3' type='number' min='1' max='999'><span style='opacity:.7;font-size:.9rem'>%</span></div>")
+		webserver.content_send("<div class='r'><label id='zl4'></label><input id='zt4' type='number' min='1' max='999'><span style='opacity:.7;font-size:.9rem'>%</span></div>")
+		webserver.content_send("<div class='r'><label id='zl5'></label><input id='zt5' type='number' min='1' max='999'><span style='opacity:.7;font-size:.9rem'>%</span></div>")
 		webserver.content_send("<div class='r'><button class='gn' onclick='saveZones()'>Save</button><button class='sm' onclick='resetZones()'>Reset</button><button class='rd' onclick='g(\"ze\").style.display=\"none\"'>Cancel</button></div>")
 		webserver.content_send("</div>")
 		webserver.content_send("</div>")
 		# Brightness card
 		webserver.content_send("<div class='c'>")
-		webserver.content_send("<div class='r'><label>Brightness</label><button class='info' onclick='showTip(this,\"bri\")'>ⓘ</button><input id='bri' type='range' min='0' max='100' oninput='briLock=Date.now()+3000;g(\"bri-val\").textContent=this.value+\"%\"' onchange='sbri(this.value)'><span id='bri-val' style='width:3rem;text-align:right;opacity:.7;font-size:.9rem'>--%</span></div>")
+		webserver.content_send("<div class='r'><label>Brightness</label><button class='info' onclick='showTip(this,\"bri\")'>ⓘ</button><input id='bri' type='range' min='0' max='100' oninput='briLock=Date.now()+3000;g(\"bri-val\").textContent=this.value+\"%\"' onchange='sbri(this.value)'><span id='bri-val' style='width:3rem;text-align:right;opacity:.7;font-size:.9rem'>--%</span><button class='sm' onclick='ozc()'>Zone Colors</button></div>")
+		# Zone color editor (inline in brightness card)
+		webserver.content_send("<div class='zc' id='zc' style='display:none'>")
+		webserver.content_send("<div class='r'><strong>Zone Colors</strong></div>")
+		for i: 0..5
+			webserver.content_send("<div class='r'><label id='zcn" + str(i) + "'></label><input id='zci" + str(i) + "' type='color'></div>")
+		end
+		webserver.content_send("<div class='r'><button class='gn' onclick='saveColors()'>Save</button><button class='sm' onclick='resetColors()'>Reset</button><button class='rd' onclick='g(\"zc\").style.display=\"none\"'>Cancel</button></div>")
+		webserver.content_send("</div>")
 		webserver.content_send("</div>")
 		# Device card
 		webserver.content_send("<div class='c'>")
@@ -183,7 +201,7 @@ class WebHandler
 		webserver.content_send("maxhr:'Maximum Heart Rate is the highest heart rate you can safely reach during exercise.<br><br>It is used to calculate your heart rate training zones.<br><br>Tap <b>Zones</b> to customize the zone thresholds.',")
 		webserver.content_send("pace:'Your target 2000m rowing pace in seconds (e.g. 420 = 7:00/500m).<br><br>It is used to calculate your pace-based training zones.<br><br>Tap <b>Zones</b> to customize the zone thresholds.',")
 		webserver.content_send("bri:'Controls the brightness of the LED indicator strip.',")
-		webserver.content_send("dev:'<b>How to connect a device:</b><br>1. Select device type<br>2. Tap Scan<br>3. Select your device from the list<br>4. Tap Connect<br><br>The device will reconnect automatically whenever possible.<br><br>To connect a different device, tap Disconnect and start again from step 1.'};")
+		webserver.content_send("dev:'<b>How to connect a device:</b><br>1. Tap Scan<br>2. Select your device from the list<br>3. Tap Connect<br><br>The device type (Bike/Rower/HR) is detected automatically. You can override it with the selector if needed.<br><br>The device will reconnect automatically whenever possible.<br><br>To connect a different device, tap Disconnect and start again.'};")
 		webserver.content_send("var tipEl=g('tip');")
 		webserver.content_send("function showTip(el,k){tipEl.innerHTML=TIPS[k];tipEl.style.display='block';var r=el.getBoundingClientRect(),tw=tipEl.offsetWidth,th=tipEl.offsetHeight;var x=Math.min(r.left,window.innerWidth-tw-8);var y=r.bottom+6;if(y+th>window.innerHeight)y=r.top-th-6;tipEl.style.left=Math.max(8,x)+'px';tipEl.style.top=y+'px';}")
 		webserver.content_send("document.addEventListener('click',function(e){if(!tipEl.contains(e.target)&&!e.target.classList.contains('info'))tipEl.style.display='none';});")
@@ -192,7 +210,7 @@ class WebHandler
 		webserver.content_send("function ac(el){cmd(el.dataset.p)}")
 		webserver.content_send("function sp(el){cmd(el.dataset.p+'='+el.value)}")
 		webserver.content_send("function sk(){cmd('kind='+g('kind').value)}")
-		webserver.content_send("function sd(s){if(busy)return;var m=s.value;if(m)cmd('mac='+m+'&atype='+(dt[m]||0)+'&kind='+g('kind').value)}")
+		webserver.content_send("function sd(s){if(busy)return;var m=s.value;if(!m)return;var dk=null;if(lastSt.devices){for(var i=0;i<lastSt.devices.length;i++){var dv=lastSt.devices[i];if(dv.mac===m&&dv.kind!=null&&dv.kind>=0){dk=dv.kind;break;}}}var k=dk!==null?dk:parseInt(g('kind').value);if(dk!==null)g('kind').value=k;cmd('mac='+m+'&atype='+(dt[m]||0)+'&kind='+k);}")
 		webserver.content_send("function fmtPace(s){if(s<=0)return'--';return Math.floor(s/60)+':'+(s%60<10?'0':'')+(s%60)}")
 		# Zone names per kind for editor labels
 		webserver.content_send("var ZN=[['Recovery','Endurance','Tempo','Threshold','VO2 Max','Max'],['Recovery','Endurance','Tempo','Threshold','VO2 Max','Max'],['Rest','Aerobic','Aerobic+','Threshold','VO2 Max','Max']];")
@@ -201,12 +219,18 @@ class WebHandler
 		webserver.content_send("var zt=['zones_pwr','zones_pace','zones_hr'];")  # indexed by kind
 		webserver.content_send("var zones=lastSt[zt[k]]||[];")
 		webserver.content_send("var n=ZN[k];")
-		webserver.content_send("for(var i=1;i<=5;i++){g('zt'+i).value=zones[i-1]?Math.round(zones[i-1]*100):0;g('zl'+i).textContent=n[i-1]+'|'+n[i];}")
-		webserver.content_send("g('ze-title').textContent='Zones: '+['Indoor Bike','Rower','HR Sensor'][k];")
+		webserver.content_send("for(var i=1;i<=5;i++){g('zt'+i).value=zones[i-1]?Math.round(zones[i-1]*100):0;g('zl'+i).textContent=n[i-1];}")
+		webserver.content_send("g('ze-title').textContent='Zone upper thresholds: '+['Indoor Bike','Rower','HR Sensor'][k];")
 		webserver.content_send("g('ze').style.display='';}")
 		webserver.content_send("function saveZones(){var t=[];for(var i=1;i<=5;i++)t.push(g('zt'+i).value);cmd('zones='+zeKind+':'+t.join(','));g('ze').style.display='none';}")
 		webserver.content_send("var DEFS=[[60,76,90,105,118],[75,85,95,100,110],[50,60,70,80,90]];")
 		webserver.content_send("function resetZones(){var d=DEFS[zeKind];for(var i=1;i<=5;i++)g('zt'+i).value=d[i-1];}")
+		webserver.content_send("function hsvToHex(h,s){if(s===0)return'#ffffff';var h1=h/60,s1=s/255,i=Math.floor(h1),f=h1-i,p=1-s1,q=1-s1*f,t=1-s1*(1-f),r,gv,b;switch(i%6){case 0:r=1;gv=t;b=p;break;case 1:r=q;gv=1;b=p;break;case 2:r=p;gv=1;b=t;break;case 3:r=p;gv=q;b=1;break;case 4:r=t;gv=p;b=1;break;default:r=1;gv=p;b=q;}return'#'+[r,gv,b].map(function(x){return('0'+Math.round(x*255).toString(16)).slice(-2)}).join('');}")
+		webserver.content_send("function hexToHsv(hex){var r=parseInt(hex.slice(1,3),16)/255,gv=parseInt(hex.slice(3,5),16)/255,b=parseInt(hex.slice(5,7),16)/255,mx=Math.max(r,gv,b),mn=Math.min(r,gv,b),h=0,s=0;if(mx>mn){var d=mx-mn;s=d/mx;if(mx===r)h=(gv-b)/d+(gv<b?6:0);else if(mx===gv)h=(b-r)/d+2;else h=(r-gv)/d+4;h/=6;}return{h:Math.round(h*360),s:Math.round(s*255)};}")
+		webserver.content_send("var DC=[[0,0],[210,255],[120,255],[54,255],[28,255],[0,255]];")
+		webserver.content_send("function ozc(){var zc=lastSt.zone_colors||DC;var k=lastSt.device_kind||0;for(var i=0;i<6;i++){g('zcn'+i).textContent=ZN[k][i];g('zci'+i).value=hsvToHex(zc[i][0],zc[i][1]);}g('zc').style.display='';}")
+		webserver.content_send("function saveColors(){var p=[];for(var i=0;i<6;i++){var v=hexToHsv(g('zci'+i).value);p.push(v.h,v.s);}cmd('zcolors='+p.join(','));g('zc').style.display='none';}")
+		webserver.content_send("function resetColors(){var k=lastSt.device_kind||0;for(var i=0;i<6;i++){g('zcn'+i).textContent=ZN[k][i];g('zci'+i).value=hsvToHex(DC[i][0],DC[i][1]);}}")
 		webserver.content_send("function poll(){")
 		webserver.content_send("fetch('/app/status?_='+Date.now())")
 		webserver.content_send(".then(function(r){return r.json()})")
@@ -228,9 +252,13 @@ class WebHandler
 		webserver.content_send("busy=true;var s=g('devs'),cv=s.value;")
 		webserver.content_send("while(s.firstChild)s.removeChild(s.firstChild);")
 		webserver.content_send("var o0=document.createElement('option');o0.value='';o0.textContent='-- select device --';s.appendChild(o0);")
+		webserver.content_send("var KN=['Bike','Rower','HR'];")
 		webserver.content_send("d.devices.forEach(function(v){if(v.name&&v.name.indexOf('Device ')===0)return;")
 		webserver.content_send("dt[v.mac]=v.type;var o=document.createElement('option');")
-		webserver.content_send("o.value=v.mac;o.textContent=(v.name||v.mac);")
+		webserver.content_send("var lbl=v.name||v.mac;")
+		webserver.content_send("if(v.kind!=null&&v.kind>=0)lbl+=' ('+KN[v.kind]+')';")
+		webserver.content_send("else if(v.kind===-2){lbl+=' (!) unsupported';o.disabled=true;o.style.opacity='0.4';}")
+		webserver.content_send("o.value=v.mac;o.textContent=lbl;")
 		webserver.content_send("if(v.mac===cv||(cv===''&&v.mac===d.trainer_mac))o.selected=true;s.appendChild(o);});busy=false;}")
 		webserver.content_send("}).catch(function(){});}")
 		webserver.content_send("setInterval(poll,1000);poll();")

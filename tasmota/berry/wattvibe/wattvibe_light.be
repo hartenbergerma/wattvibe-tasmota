@@ -2,8 +2,8 @@ import light
 
 class LightController
 	# Six zones, same color scheme for all device types
-	static ZONE_NAMES  = ["Recovery","Endurance","Tempo","Threshold","VO2 Max","Max"]
-	static ZONE_COLORS = [
+	static ZONE_NAMES         = ["Recovery","Endurance","Tempo","Threshold","VO2 Max","Max"]
+	static DEFAULT_ZONE_COLORS = [
 		[0,   0  ],   # Recovery:  white (sat=0 → CT mode)
 		[210, 255],   # Endurance: blue
 		[120, 255],   # Tempo:     green
@@ -18,6 +18,7 @@ class LightController
 	static DEFAULT_HR_THRESHOLDS   = [0.50, 0.60, 0.70, 0.80, 0.90]
 	static DEFAULT_PACE_THRESHOLDS = [0.75, 0.85, 0.95, 1.00, 1.10]
 
+	var zone_colors
 	var pwr_thresholds
 	var hr_thresholds
 	var pace_thresholds
@@ -26,6 +27,8 @@ class LightController
 	var last_sat
 
 	def init()
+		self.zone_colors = []
+		for c: self.DEFAULT_ZONE_COLORS  self.zone_colors.push([c[0], c[1]])  end
 		self.pwr_thresholds  = self.DEFAULT_PWR_THRESHOLDS
 		self.hr_thresholds   = self.DEFAULT_HR_THRESHOLDS
 		self.pace_thresholds = self.DEFAULT_PACE_THRESHOLDS
@@ -74,22 +77,22 @@ class LightController
 	def zone_for(power, ftp)
 		if ftp < 1  ftp = 1  end
 		var idx = self.zone_idx(power * 1.0 / ftp, self.pwr_thresholds)
-		return self.ZONE_COLORS[idx]
+		return self.zone_colors[idx]
 	end
 
 	# HR zones: ratio = hr / max_hr (higher = harder, same direction as power)
 	def zone_for_hr(hr, max_hr)
 		if max_hr < 1  max_hr = 1  end
 		var idx = self.zone_idx(hr * 1.0 / max_hr, self.hr_thresholds)
-		return self.ZONE_COLORS[idx]
+		return self.zone_colors[idx]
 	end
 
 	# Pace zones: pace is seconds/500m; LOWER pace = FASTER = HARDER
 	# ratio = pace_2k / current_pace  →  higher ratio = faster = harder
 	def zone_for_pace(pace, pace_2k)
-		if pace < 1  return self.ZONE_COLORS[5]  end
+		if pace < 1  return self.zone_colors[5]  end
 		var idx = self.zone_idx(pace_2k * 1.0 / pace, self.pace_thresholds)
-		return self.ZONE_COLORS[idx]
+		return self.zone_colors[idx]
 	end
 
 	def apply_zone(power, ftp)

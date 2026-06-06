@@ -196,11 +196,65 @@ class BLEHandler
 		if name == ""
 			name = "Device " + mac
 		end
-		self.scanned[mac] = {"mac": mac, "name": name, "type": atype, "rssi": rssi}
+		var kind = self.parse_kind(9, plen)
+		self.scanned[mac] = {"mac": mac, "name": name, "type": atype, "rssi": rssi, "kind": kind}
 		if self.scanned_order.find(mac) == nil
 			self.scanned_order.push(mac)
-			self.driver.add_log("adv: " + mac + " type=" + str(atype) + " rssi=" + str(rssi) + " name=" + name)
+			self.driver.add_log("adv: " + mac + " type=" + str(atype) + " rssi=" + str(rssi) + " name=" + name + " kind=" + str(kind))
 		end
+	end
+
+	# Parse BLE advertisement AD records to detect device kind.
+	# Returns: 0=indoor bike, 1=rower, 2=heart rate,
+	#          -1=no service UUID info (unknown – try anyway),
+	#          -2=has service UUIDs but none are supported fitness types.
+	# Uses 16-bit service UUID ADs (0x02/0x03) and FTMS service data (AD 0x16, UUID 0x1826).
+	# FTMS Machine Type flags: bit 4 = rower, bit 5 = indoor bike.
+	def parse_kind(start, plen)
+		var i          = start
+		var end_i      = start + plen - 1
+		var has_hr     = false
+		var has_ftms   = false
+		var has_any    = false   # any 16-bit service UUID AD seen
+		var ftms_flags = -1
+
+		while i <= end_i
+			var alen = self.abuf[i]
+			if alen < 1  break  end
+			if i + alen > end_i  break  end
+			var typ = self.abuf[i + 1]
+
+			if typ == 0x02 || typ == 0x03  # 16-bit Service Class UUIDs
+				if alen >= 3
+					has_any = true
+					var j = i + 2
+					while j + 1 <= i + alen
+						var uuid = self.abuf[j] | (self.abuf[j+1] << 8)
+						if uuid == 0x180D  has_hr   = true  end
+						if uuid == 0x1826  has_ftms  = true  end
+						j += 2
+					end
+				end
+			elif typ == 0x16 && alen >= 3  # Service Data – 16-bit UUID
+				var uuid = self.abuf[i+2] | (self.abuf[i+3] << 8)
+				if uuid == 0x1826 && alen >= 4
+					ftms_flags = self.abuf[i+4]
+					if alen >= 5  ftms_flags = ftms_flags | (self.abuf[i+5] << 8)  end
+				end
+			end
+			i += (alen + 1)
+		end
+
+		if has_hr  return 2  end
+		if has_ftms
+			if ftms_flags >= 0
+				if (ftms_flags & 0x10) != 0  return 1  end  # rower
+				if (ftms_flags & 0x20) != 0  return 0  end  # indoor bike
+			end
+			return 0  # FTMS without machine-type data → default indoor bike
+		end
+		if has_any  return -2  end  # advertises services, but none are supported
+		return -1  # no service UUID info at all
 	end
 
 	def mac_from_adv()
