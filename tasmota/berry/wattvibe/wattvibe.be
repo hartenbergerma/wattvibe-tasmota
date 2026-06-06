@@ -175,7 +175,7 @@ class WattVibeDriver
 	end
 
 	def ensure_connection()
-		if self.desired && !self.connected && !self.connecting && self.ble.valid_mac(self.trainer_mac)
+		if self.desired && !self.connected && !self.connecting && !self.ble.scan_active && !self.ble.scan_pending && self.ble.valid_mac(self.trainer_mac)
 			self.connect()
 		end
 		tasmota.set_timer(2000, / -> self.ensure_connection(), self.retry_timer_id)
@@ -238,7 +238,11 @@ class WattVibeDriver
 			self.light.set_color(0, 0)
 		end
 		if self.ble == nil || !self.ble.scan_active
-			self.status = "disconnected"
+			if !self.desired && self.ble != nil && self.ble.valid_mac(self.trainer_mac)
+				self.status = "device selected"
+			else
+				self.status = "disconnected"
+			end
 		end
 	end
 

@@ -7,19 +7,21 @@ class BLEHandler
 	var scanned
 	var scanned_order
 	var scan_active
-	var scan_prev_desired
+	var scan_pending  # true while waiting for disconnect before starting BLE scan
+	var conn_cbp      # keep alive: prevents GC from freeing the conn callback closure
+	var adv_cbp       # keep alive: prevents GC from freeing the adv callback closure
 
 	def init(driver)
 		import BLE
-		self.driver            = driver
-		self.cbuf              = bytes(-128)
-		self.abuf              = bytes(-96)
-		self.scanned           = {}
-		self.scanned_order     = []
-		self.scan_active       = false
-		self.scan_prev_desired = true
-		var cbp = tasmota.gen_cb(/e,o,u,h -> self.conn_cb(e,o,u,h))
-		BLE.conn_cb(cbp, self.cbuf)
+		self.driver        = driver
+		self.cbuf          = bytes(-128)
+		self.abuf          = bytes(-96)
+		self.scanned       = {}
+		self.scanned_order = []
+		self.scan_active   = false
+		self.scan_pending  = false
+		self.conn_cbp = tasmota.gen_cb(/e,o,u,h -> self.conn_cb(e,o,u,h))
+		BLE.conn_cb(self.conn_cbp, self.cbuf)
 	end
 
 	def connect(mac, atype, kind)
@@ -40,6 +42,7 @@ class BLEHandler
 
 	def disconnect()
 		import BLE
+		self.scan_pending = false  # cancel any scan that was waiting for this disconnect
 		BLE.run(5)
 	end
 
@@ -55,6 +58,9 @@ class BLEHandler
 			self.driver.add_log("conn_cb error=" + str(error) + " op=" + str(op))
 			if op == 5 || op == 3
 				self.driver.on_disconnected()
+				# Defer _do_scan() so it runs after BLE.loop() returns.
+				# Calling BLE.adv_cb() from inside a BLE callback corrupts NimBLE state.
+				if self.scan_pending  self.scan_pending = false  tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")  end
 			else
 				self.driver.on_ble_error(error)
 			end
@@ -69,6 +75,7 @@ class BLEHandler
 			self.driver.on_connected()
 		elif op == 5
 			self.driver.on_disconnected()
+			if self.scan_pending  self.scan_pending = false  tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")  end
 		elif op == 103
 			self.handle_notify()
 		end
@@ -161,26 +168,42 @@ class BLEHandler
 
 	def start_scan()
 		import BLE
-		self.scan_prev_desired  = self.driver.desired
-		self.driver.desired     = false
-		if self.driver.connected || self.driver.connecting
-			BLE.run(5)
-		end
-		BLE.serv_cb(nil)
-		BLE.adv_cb(nil)
+		self.driver.desired = false
 		self.scanned       = {}
 		self.scanned_order = []
-		self.scan_active   = true
-		var cbp = tasmota.gen_cb(/svc,manu -> self.adv_cb(svc,manu))
-		BLE.adv_cb(cbp, self.abuf)
-		tasmota.set_timer(8000, / -> self.stop_scan(), "wv_scan")
+		self.scan_active   = true   # set now so on_disconnected() knows a scan is coming
+		# Fallback: if _do_scan() is never reached (e.g. disconnect callback doesn't fire),
+		# this timer ensures stop_scan() still runs. _do_scan() replaces it with its own timer.
+		tasmota.set_timer(12000, / -> self.stop_scan(), "wv_scan")
+		if self.driver.connected || self.driver.connecting
+			# Defer starting the BLE scan until the disconnect callback fires.
+			# Calling BLE.adv_cb while still connected races with BLE.run(5) and
+			# leaves the BLE stack in a bad state for the next connection attempt.
+			self.scan_pending = true
+			BLE.run(5)
+		else
+			self._do_scan()
+		end
+	end
+
+	def _do_scan()
+		import BLE
+		self.scan_pending = false
+		BLE.serv_cb(nil)
+		BLE.adv_cb(nil)
+		self.adv_cbp = tasmota.gen_cb(/svc,manu -> self.adv_cb(svc,manu))
+		BLE.adv_cb(self.adv_cbp, self.abuf)
+		tasmota.set_timer(8000, / -> self.stop_scan(), "wv_scan")  # replaces the 12s fallback
 	end
 
 	def stop_scan()
 		import BLE
-		BLE.adv_cb(nil)
-		self.scan_active    = false
-		self.driver.desired = false
+		if !self.scan_active  return  end
+		self.scan_active = false  # clear first so any exception below doesn't leave us stuck
+		self.adv_cbp     = nil    # release closure so GC can reclaim it
+		try BLE.adv_cb(nil) except .. end  # best-effort; BLE may be in a bad state
+		# Leave driver.desired as-is: if the user clicked Connect during the scan,
+		# that intent is preserved and ensure_connection() will pick it up.
 		self.driver.on_scan_done()
 	end
 
