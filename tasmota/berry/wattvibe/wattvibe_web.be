@@ -134,6 +134,7 @@ class WebHandler
 		webserver.content_send("button{background:#1fa3ec;color:#fff;border:none;border-radius:.3rem;padding:.5rem .8rem;cursor:pointer;font-size:.9rem;flex:1}")
 		webserver.content_send("button:hover{filter:brightness(1.2)}.rd{background:#c0392b}.gn{background:#27ae60}.sm{flex:0 0 auto;background:#555;font-size:.8rem;padding:.35rem .6rem}")
 		webserver.content_send(".ze label{width:5rem}.ze input{width:5rem}.ze small{opacity:.5;font-size:.8rem}")
+		webserver.content_send("input[type=range]{flex:1;accent-color:#1fa3ec;cursor:pointer}")
 		webserver.content_send("</style></head><body>")
 		webserver.content_send("<h1>WattVibe</h1>")
 		# Main metric display
@@ -143,7 +144,10 @@ class WebHandler
 		webserver.content_send("<div class='r' id='row-ftp'><label>FTP (W)</label><input id='ftp' type='number' min='50' max='600' onchange='sp(this)' data-p='ftp'><button class='sm' onclick='oz(0)'>Zones</button></div>")
 		webserver.content_send("<div class='r' id='row-maxhr' style='display:none'><label>Max HR (bpm)</label><input id='maxhr' type='number' min='100' max='220' onchange='sp(this)' data-p='maxhr'><button class='sm' onclick='oz(2)'>Zones</button></div>")
 		webserver.content_send("<div class='r' id='row-pace' style='display:none'><label>2k pace (s)</label><input id='pace2k' type='number' min='60' max='600' onchange='sp(this)' data-p='pace2k'><button class='sm' onclick='oz(1)'>Zones</button></div>")
-		webserver.content_send("<div class='r'><label>Brightness %</label><input id='bri' type='number' min='0' max='100' onchange='sp(this)' data-p='bri'></div>")
+		webserver.content_send("</div>")
+		# Brightness card
+		webserver.content_send("<div class='c'>")
+		webserver.content_send("<div class='r'><label>Brightness</label><input id='bri' type='range' min='0' max='100' oninput='g(\"bri-val\").textContent=this.value+\"%\"' onchange='sp(this)' data-p='bri'><span id='bri-val' style='width:3rem;text-align:right;opacity:.7;font-size:.9rem'>--%</span></div>")
 		webserver.content_send("</div>")
 		# Zone editor (hidden by default)
 		webserver.content_send("<div class='c ze' id='ze' style='display:none'>")
@@ -201,7 +205,7 @@ class WebHandler
 		webserver.content_send("if(!hr&&!row&&document.activeElement!==g('ftp'))g('ftp').value=d.ftp;")
 		webserver.content_send("if(hr&&document.activeElement!==g('maxhr'))g('maxhr').value=d.max_hr;")
 		webserver.content_send("if(row&&document.activeElement!==g('pace2k'))g('pace2k').value=d.pace_2k;")
-		webserver.content_send("if(document.activeElement!==g('bri'))g('bri').value=Math.round(d.brightness*100/255);")
+		webserver.content_send("if(document.activeElement!==g('bri')){var bv=Math.round(d.brightness*100/255);g('bri').value=bv;g('bri-val').textContent=bv+'%';}")
 		webserver.content_send("if(document.activeElement!==g('kind'))g('kind').value=k;")
 		webserver.content_send("if(d.devices&&d.devices.length){")
 		webserver.content_send("busy=true;var s=g('devs'),cv=s.value;")
