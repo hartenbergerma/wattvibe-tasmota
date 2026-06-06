@@ -7,9 +7,10 @@ class BLEHandler
 	var scanned
 	var scanned_order
 	var scan_active
-	var scan_pending  # true while waiting for disconnect before starting BLE scan
-	var conn_cbp      # keep alive: prevents GC from freeing the conn callback closure
-	var adv_cbp       # keep alive: prevents GC from freeing the adv callback closure
+	var scan_pending   # true while waiting for disconnect before starting BLE scan
+	var scan_end_ms    # millis() deadline; every_second() calls stop_scan() once exceeded
+	var conn_cbp       # keep alive: prevents GC from freeing the conn callback closure
+	var adv_cbp        # keep alive: prevents GC from freeing the adv callback closure
 
 	def init(driver)
 		import BLE
@@ -20,28 +21,44 @@ class BLEHandler
 		self.scanned_order = []
 		self.scan_active   = false
 		self.scan_pending  = false
+		self.scan_end_ms   = 0
 		self.conn_cbp = tasmota.gen_cb(/e,o,u,h -> self.conn_cb(e,o,u,h))
 		BLE.conn_cb(self.conn_cbp, self.cbuf)
+		self._log("BLEHandler init: conn_cb registered cbuf=" + str(size(self.cbuf)) + "B abuf=" + str(size(self.abuf)) + "B")
+	end
+
+	def _log(msg)
+		self.driver.add_log(msg)
+	end
+
+	def _vlog(msg)
+		self.driver.add_vlog(msg)
 	end
 
 	def connect(mac, atype, kind)
 		import BLE
+		self._log("BLE connect: mac=" + str(mac) + " atype=" + str(atype) + " kind=" + str(kind))
 		BLE.set_MAC(bytes(mac), atype)
 		if kind == 2
+			self._log("BLE connect: svc=180D chr=2A37 (heart rate)")
 			BLE.set_svc("180D", true)
 			BLE.set_chr("2A37")
 		elif kind == 1
+			self._log("BLE connect: svc=1826 chr=2AD1 (rower)")
 			BLE.set_svc("1826", true)
 			BLE.set_chr("2AD1")
 		else
+			self._log("BLE connect: svc=1826 chr=2AD2 (indoor bike)")
 			BLE.set_svc("1826", true)
 			BLE.set_chr("2AD2")
 		end
+		self._log("BLE connect: calling BLE.run(3)")
 		BLE.run(3)
 	end
 
 	def disconnect()
 		import BLE
+		self._log("BLE disconnect: scan_pending=" + str(self.scan_pending) + " -> clearing, calling BLE.run(5)")
 		self.scan_pending = false  # cancel any scan that was waiting for this disconnect
 		BLE.run(5)
 	end
@@ -54,43 +71,64 @@ class BLEHandler
 	end
 
 	def conn_cb(error, op, uuid, handle)
+		# op=103 (NOTIFY) fires ~1Hz — handle with no print to avoid watchdog crashes
+		if op == 103 && error == 0
+			self._vlog("conn_cb: notify h=" + str(handle))
+			self.handle_notify()
+			return
+		end
+		# All other ops are rare (connect, disconnect, errors) — full logging is safe
+		self._log("conn_cb: err=" + str(error) + " op=" + str(op) + " uuid=" + str(uuid) + " handle=" + str(handle) + " scan_pending=" + str(self.scan_pending))
 		if error != 0
-			self.driver.add_log("conn_cb error=" + str(error) + " op=" + str(op))
+			self._log("conn_cb: ERROR on op=" + str(op) + " err=" + str(error))
 			if op == 5 || op == 3
+				self._log("conn_cb: error on connect/disconnect op -> on_disconnected")
 				self.driver.on_disconnected()
 				# Defer _do_scan() so it runs after BLE.loop() returns.
 				# Calling BLE.adv_cb() from inside a BLE callback corrupts NimBLE state.
-				if self.scan_pending  self.scan_pending = false  tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")  end
+				if self.scan_pending
+					self._log("conn_cb: scan_pending -> scheduling _do_scan in 100ms")
+					self.scan_pending = false
+					tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")
+				end
 			else
+				self._log("conn_cb: error on unexpected op=" + str(op) + " -> on_ble_error")
 				self.driver.on_ble_error(error)
 			end
 			return
 		end
 
-		if op == 3 || op == 5
-			self.driver.add_log("conn_cb ok op=" + str(op) + " uuid=" + str(uuid) + " handle=" + str(handle))
-		end
-
 		if op == 3
+			self._log("conn_cb: op=3 CONNECTED -> on_connected")
 			self.driver.on_connected()
 		elif op == 5
+			self._log("conn_cb: op=5 DISCONNECTED -> on_disconnected")
 			self.driver.on_disconnected()
-			if self.scan_pending  self.scan_pending = false  tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")  end
-		elif op == 103
-			self.handle_notify()
+			if self.scan_pending
+				self._log("conn_cb: scan_pending -> scheduling _do_scan in 100ms")
+				self.scan_pending = false
+				tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")
+			end
+		else
+			self._log("conn_cb: unhandled op=" + str(op) + " uuid=" + str(uuid) + " handle=" + str(handle))
 		end
 	end
 
 	def handle_notify()
 		var kind = self.driver.device_kind
+		var dlen = self.cbuf[0]
+		self._vlog("notify: kind=" + str(kind) + " dlen=" + str(dlen))
 		if kind == 2
 			var hr = self.parse_hr_measurement()
+			self._vlog("notify: hr=" + str(hr) + "bpm")
 			if hr != nil  self.driver.on_hr(hr)  end
 		elif kind == 1
 			var pace = self.parse_pace_rower()
+			self._vlog("notify: pace=" + str(pace) + "s/500m")
 			if pace != nil  self.driver.on_pace(pace)  end
 		else
 			var power = self.parse_power_indoor_bike()
+			self._vlog("notify: power=" + str(power) + "W")
 			if power != nil  self.driver.on_power(power)  end
 		end
 	end
@@ -106,7 +144,24 @@ class BLEHandler
 
 		if (flags & 0x0001) == 0  pos += 2  end  # Instantaneous Speed (present when bit 0 = 0)
 		if (flags & 0x0002) != 0  pos += 2  end  # Average Speed
-		if (flags & 0x0004) == 0  pos += 2  end  # Instantaneous Cadence (present when bit 2 = 0)
+		if (flags & 0x0004) == 0
+			pos += 2  # Instantaneous Cadence present (bit 2 = 0 per spec)
+		else
+			# Some trainers set bit 2=1 (cadence "absent") but still transmit the cadence field.
+			# Detect by checking if dlen is exactly 2 bytes more than all declared fields account for.
+			# exp = bytes from pos to end if cadence were truly absent (power + any later declared fields).
+			var exp = 2  # Instantaneous Power (SINT16)
+			if (flags & 0x0008) != 0  exp += 2  end  # Average Cadence
+			if (flags & 0x0010) != 0  exp += 3  end  # Total Distance (UINT24)
+			if (flags & 0x0020) != 0  exp += 2  end  # Resistance Level
+			if (flags & 0x0080) != 0  exp += 2  end  # Average Power
+			if (flags & 0x0100) != 0  exp += 5  end  # Expended Energy (total UINT16 + /hr UINT16 + /min UINT8)
+			if (flags & 0x0200) != 0  exp += 1  end  # Heart Rate
+			if (flags & 0x0400) != 0  exp += 1  end  # Metabolic Equivalent
+			if (flags & 0x0800) != 0  exp += 2  end  # Elapsed Time
+			if (flags & 0x1000) != 0  exp += 2  end  # Remaining Time
+			if dlen == pos + exp + 1  pos += 2  end   # skip the undeclared cadence field
+		end
 		if (flags & 0x0008) != 0  pos += 2  end  # Average Cadence
 		if (flags & 0x0010) != 0  pos += 3  end  # Total Distance (UINT24)
 		if (flags & 0x0020) != 0  pos += 2  end  # Resistance Level
@@ -168,20 +223,21 @@ class BLEHandler
 
 	def start_scan()
 		import BLE
+		self._log("BLE start_scan: connected=" + str(self.driver.connected) + " connecting=" + str(self.driver.connecting) + " scan_active=" + str(self.scan_active))
 		self.driver.desired = false
 		self.scanned       = {}
 		self.scanned_order = []
-		self.scan_active   = true   # set now so on_disconnected() knows a scan is coming
-		# Fallback: if _do_scan() is never reached (e.g. disconnect callback doesn't fire),
-		# this timer ensures stop_scan() still runs. _do_scan() replaces it with its own timer.
-		tasmota.set_timer(12000, / -> self.stop_scan(), "wv_scan")
+		self.scan_active   = true  # set now so on_disconnected() knows a scan is coming
+		self.scan_end_ms   = tasmota.millis() + 12000  # fallback deadline; _do_scan() tightens to 8s
 		if self.driver.connected || self.driver.connecting
 			# Defer starting the BLE scan until the disconnect callback fires.
 			# Calling BLE.adv_cb while still connected races with BLE.run(5) and
 			# leaves the BLE stack in a bad state for the next connection attempt.
+			self._log("BLE start_scan: must disconnect first -> scan_pending=true BLE.run(5)")
 			self.scan_pending = true
 			BLE.run(5)
 		else
+			self._log("BLE start_scan: not connected -> _do_scan directly")
 			self._do_scan()
 		end
 	end
@@ -189,16 +245,24 @@ class BLEHandler
 	def _do_scan()
 		import BLE
 		self.scan_pending = false
+		self.scan_end_ms  = tasmota.millis() + 8000  # 8s from when BLE scan actually starts
+		self._log("_do_scan: registering adv callback end_ms=" + str(self.scan_end_ms))
 		BLE.serv_cb(nil)
 		BLE.adv_cb(nil)
 		self.adv_cbp = tasmota.gen_cb(/svc,manu -> self.adv_cb(svc,manu))
 		BLE.adv_cb(self.adv_cbp, self.abuf)
-		tasmota.set_timer(8000, / -> self.stop_scan(), "wv_scan")  # replaces the 12s fallback
+		self._log("_do_scan: BLE advertisement scan running")
+		# No timer here — every_second() in the driver calls stop_scan() once scan_end_ms passes.
+		# Timers called from inside BLE callbacks are unreliable on this platform.
 	end
 
 	def stop_scan()
 		import BLE
-		if !self.scan_active  return  end
+		if !self.scan_active
+			self._log("stop_scan: already inactive, skip")
+			return
+		end
+		self._log("stop_scan: stopping scan found=" + str(size(self.scanned_order)) + " devices")
 		self.scan_active = false  # clear first so any exception below doesn't leave us stuck
 		self.adv_cbp     = nil    # release closure so GC can reclaim it
 		try BLE.adv_cb(nil) except .. end  # best-effort; BLE may be in a bad state

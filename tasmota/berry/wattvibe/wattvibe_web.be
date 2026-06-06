@@ -69,10 +69,19 @@ class WebHandler
 			d.add_log("logs: cleared")
 		end
 		webserver.content_start("WattVibe Logs")
-		webserver.content_send_style(".wv{max-width:900px;margin:auto} .wv .row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap} pre{white-space:pre-wrap;background:#111;color:#eee;padding:.75rem;border-radius:.35rem}")
+		webserver.content_send_style(".wv{max-width:900px;margin:auto} .wv .row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap} pre{white-space:pre-wrap;background:#111;color:#eee;padding:.75rem;border-radius:.35rem} .ph{color:#aaa;font-size:.8rem;margin:.75rem 0 .2rem} .pp{opacity:.55}")
 		webserver.content_send("<div class='wv'>")
 		webserver.content_send("<h2>WattVibe Debug Logs</h2>")
-		webserver.content_send("<form method='get' action='/app/logs'><div class='row'><button type='submit'>Refresh</button><button type='submit' name='clear' value='1'>Clear</button><a href='/app'>Back</a></div></form>")
+		webserver.content_send("<form method='get' action='/app/logs'><div class='row'><button type='submit'>Refresh</button><button type='submit' name='clear' value='1'>Clear current</button><a href='/app'>Back</a></div></form>")
+		if size(d.prev_logs) > 0
+			webserver.content_send("<p class='ph'>&#9650; Previous session</p>")
+			webserver.content_send("<pre class='pp'>")
+			for line: d.prev_logs
+				webserver.content_send(webserver.html_escape(line) + "\n")
+			end
+			webserver.content_send("</pre>")
+			webserver.content_send("<p class='ph'>&#9660; Current session</p>")
+		end
 		webserver.content_send("<pre>")
 		for line: d.logs
 			webserver.content_send(webserver.html_escape(line) + "\n")
@@ -209,7 +218,7 @@ class WebHandler
 		webserver.content_send("function sbri(v){briLock=Date.now()+3000;fetch('/cm?cmnd=Dimmer+'+v).catch(function(){}).then(function(){briLock=0;poll()})}")
 		webserver.content_send("function ac(el){cmd(el.dataset.p)}")
 		webserver.content_send("function sp(el){cmd(el.dataset.p+'='+el.value)}")
-		webserver.content_send("function sd(s){if(busy)return;var m=s.value;if(m)cmd('mac='+m+'&atype='+(dt[m]||0));}")
+		webserver.content_send("function sd(s){if(busy||lastSt.connected||lastSt.connecting||lastSt.scan_active)return;var m=s.value;if(m)cmd('mac='+m+'&atype='+(dt[m]||0));}")
 		webserver.content_send("function fmtPace(s){if(s<=0)return'--';return Math.floor(s/60)+':'+(s%60<10?'0':'')+(s%60)}")
 		# Zone names per kind for editor labels
 		webserver.content_send("var ZN=[['Recovery','Endurance','Tempo','Threshold','VO2 Max','Max'],['Recovery','Endurance','Tempo','Threshold','VO2 Max','Max'],['Rest','Aerobic','Aerobic+','Threshold','VO2 Max','Max']];")
@@ -234,7 +243,7 @@ class WebHandler
 		webserver.content_send("fetch('/app/status?_='+Date.now())")
 		webserver.content_send(".then(function(r){return r.json()})")
 		webserver.content_send(".then(function(d){")
-		webserver.content_send("lastSt=d;")
+		webserver.content_send("lastSt=d;g('devs').disabled=!!(d.scan_active||d.connected||d.connecting);")
 		webserver.content_send("var k=d.device_kind,hr=k===2,row=k===1;")
 		webserver.content_send("g('val').textContent=hr?d.current_hr:(row?fmtPace(d.current_pace):d.power);")
 		webserver.content_send("g('unit').textContent=hr?'BPM':(row?'/500m':'W');")
@@ -246,7 +255,8 @@ class WebHandler
 		webserver.content_send("if(hr&&document.activeElement!==g('maxhr'))g('maxhr').value=d.max_hr;")
 		webserver.content_send("if(row&&document.activeElement!==g('pace2k'))g('pace2k').value=d.pace_2k;")
 		webserver.content_send("if(Date.now()>briLock){var bv=Math.round(d.brightness*100/255);g('bri').value=bv;g('bri-val').textContent=bv+'%';}")
-		webserver.content_send("if(d.devices&&d.devices.length){")
+		webserver.content_send("if(d.scan_active&&(!d.devices||!d.devices.length)){var s=g('devs');while(s.firstChild)s.removeChild(s.firstChild);var o0=document.createElement('option');o0.value='';o0.textContent='Scanning…';s.appendChild(o0);}")
+		webserver.content_send("else if(d.devices&&d.devices.length){")
 		webserver.content_send("busy=true;var s=g('devs'),cv=s.value;")
 		webserver.content_send("while(s.firstChild)s.removeChild(s.firstChild);")
 		webserver.content_send("var o0=document.createElement('option');o0.value='';o0.textContent='-- select device --';s.appendChild(o0);")

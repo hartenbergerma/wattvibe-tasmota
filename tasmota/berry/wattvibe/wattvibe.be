@@ -22,7 +22,10 @@ class WattVibeDriver
 	var pace_2k         # reference 500m split in seconds (e.g. 130 = 2:10/500m)
 	var profile_name
 	var logs
+	var prev_logs
 	var log_limit
+	var log_dirty
+	var log_flush_ctr
 
 	def init()
 		self.connected      = false
@@ -35,7 +38,27 @@ class WattVibeDriver
 		self.retry_timer_id = "wv_retry"
 		self.profile_name   = "ftms-bike"
 		self.logs           = []
+		self.prev_logs      = []
 		self.log_limit      = 120
+		self.log_dirty      = false
+		self.log_flush_ctr  = 0
+
+		# Load previous session logs from flash into a separate list
+		try
+			var f = open("wattvibe.log", "r")
+			var prev = f.read()
+			f.close()
+			if size(prev) > 0
+				print("[WV] loaded " + str(size(prev)) + " bytes from previous session log")
+				for line: string.split(prev, "\n")
+					if size(line) > 0  self.prev_logs.push(line)  end
+				end
+			else
+				print("[WV] previous session log file is empty")
+			end
+		except .. as e, m
+			print("[WV] no previous session log (" + str(e) + ": " + str(m) + ")")
+		end
 
 		self.ftp          = int(persist.find("wattvibe_ftp",    300))
 		self.max_hr       = int(persist.find("wattvibe_maxhr",  190))
@@ -176,6 +199,7 @@ class WattVibeDriver
 
 	def ensure_connection()
 		if self.desired && !self.connected && !self.connecting && !self.ble.scan_active && !self.ble.scan_pending && self.ble.valid_mac(self.trainer_mac)
+			self.add_log("ensure_connection: triggering connect to " + self.trainer_mac)
 			self.connect()
 		end
 		tasmota.set_timer(2000, / -> self.ensure_connection(), self.retry_timer_id)
@@ -197,6 +221,7 @@ class WattVibeDriver
 		end
 		self.status = "connecting"
 		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type) + " kind=" + str(self.device_kind))
+		self.flush_logs()  # force flush before BLE.run(3) so crash point is always on disk
 		self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind)
 	end
 
@@ -224,6 +249,21 @@ class WattVibeDriver
 		self.status     = "connected (" + self.profile_name + ")"
 		self.add_log("state: connected")
 		self.light.set_power(true)
+		# Reduce scanned list to only the connected device so the UI shows one entry
+		if self.ble != nil
+			var entry = self.ble.scanned.find(self.trainer_mac)
+			if entry == nil && size(self.trainer_mac) == 12
+				self.add_log("on_connected: no scan entry for " + self.trainer_mac + " -> synthetic")
+				entry = {"mac": self.trainer_mac, "name": self.trainer_name, "type": self.trainer_type, "rssi": 0, "kind": self.device_kind}
+			end
+			self.ble.scanned       = {}
+			self.ble.scanned_order = []
+			if entry != nil
+				self.ble.scanned[self.trainer_mac] = entry
+				self.ble.scanned_order.push(self.trainer_mac)
+				self.add_log("on_connected: scanned trimmed to [" + self.trainer_mac + "]")
+			end
+		end
 	end
 
 	def on_disconnected()
@@ -233,9 +273,17 @@ class WattVibeDriver
 		self.current_power = 0
 		self.current_hr    = 0
 		self.current_pace  = 0
-		self.add_log("state: disconnected")
+		self.add_log("state: disconnected was_connected=" + str(was_connected) + " desired=" + str(self.desired))
 		if was_connected
 			self.light.set_color(0, 0)
+		end
+		# Clear scanned list so UI shows nothing; user must scan to see devices again
+		if self.ble != nil && !self.ble.scan_active
+			self.ble.scanned       = {}
+			self.ble.scanned_order = []
+			self.add_log("on_disconnected: scanned cleared")
+		elif self.ble != nil
+			self.add_log("on_disconnected: scan in progress, keeping scanned list")
 		end
 		if self.ble == nil || !self.ble.scan_active
 			if !self.desired && self.ble != nil && self.ble.valid_mac(self.trainer_mac)
@@ -249,52 +297,69 @@ class WattVibeDriver
 	def on_power(power)
 		self.current_power = power
 		var z = self.light.zone_for(power, self.ftp)
-		self.add_log("on_power: " + str(power) + "W -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+		self.add_vlog("on_power: " + str(power) + "W -> hue=" + str(z[0]) + " sat=" + str(z[1]))
 		self.light.set_color(z[0], z[1])
 	end
 
 	def on_hr(hr)
 		self.current_hr = hr
 		var z = self.light.zone_for_hr(hr, self.max_hr)
-		self.add_log("on_hr: " + str(hr) + "bpm -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+		self.add_vlog("on_hr: " + str(hr) + "bpm -> hue=" + str(z[0]) + " sat=" + str(z[1]))
 		self.light.set_color(z[0], z[1])
 	end
 
 	def on_pace(pace)
 		self.current_pace = pace
 		var z = self.light.zone_for_pace(pace, self.pace_2k)
-		self.add_log("on_pace: " + str(pace) + "s/500m -> hue=" + str(z[0]) + " sat=" + str(z[1]))
+		self.add_vlog("on_pace: " + str(pace) + "s/500m -> hue=" + str(z[0]) + " sat=" + str(z[1]))
 		self.light.set_color(z[0], z[1])
 	end
 
 	def on_ble_error(error)
 		self.connecting = false
 		self.status     = "error " + str(error)
+		self.add_log("ble_error: code=" + str(error))
 	end
 
 	def on_scan_done()
 		if self.ble != nil && size(self.trainer_mac) == 12
-			var dev = self.ble.scanned[self.trainer_mac]
+			var dev = self.ble.scanned.find(self.trainer_mac)
 			if dev != nil && size(dev["name"]) > 0
 				self.save_trainer_name(dev["name"])
 			end
 		end
 		var n = 0
 		for mac: self.ble.scanned_order
-			var name = self.ble.scanned[mac]["name"]
-			if size(name) < 7 || name[0..6] != "Device "
-				n += 1
+			var entry = self.ble.scanned.find(mac)
+			if entry != nil
+				var name = entry["name"]
+				if size(name) < 7 || name[0..6] != "Device "
+					n += 1
+				end
 			end
 		end
 		self.add_log("scan: done, named devices=" + str(n))
 		self.status = "scan done: " + str(n) + " device(s)"
+		persist.save()
 	end
 
 	# --- Scan ---
 
 	def start_scan()
-		self.add_log("scan: start")
+		if self.ble == nil
+			self.add_log("start_scan: BLE not ready, ignoring")
+			return
+		end
+		self.add_log("scan: start forgetting mac=" + self.trainer_mac + " connected=" + str(self.connected) + " connecting=" + str(self.connecting))
 		self.status = "scanning"
+		# Forget the previously saved device; persist.save() is deferred to on_scan_done()
+		# to avoid flash writes while BLE is starting (ESP32 flash/BLE conflict causes crashes)
+		self.trainer_mac  = ""
+		self.trainer_name = ""
+		self.trainer_type = 0
+		persist.wattvibe_mac  = ""
+		persist.wattvibe_name = ""
+		persist.wattvibe_type = 0
 		self.ble.start_scan()
 	end
 
@@ -355,7 +420,7 @@ class WattVibeDriver
 			self.add_log("select: invalid mac " + str(mac))
 			return false
 		end
-		var scanned_dev = self.ble.scanned[mac]
+		var scanned_dev = self.ble.scanned.find(mac)
 		if atype == nil
 			if scanned_dev != nil
 				atype = scanned_dev["type"]
@@ -385,8 +450,10 @@ class WattVibeDriver
 		var new_type = int(atype)
 		var new_kind = int(kind)
 		self.add_log("select: " + new_mac + " type=" + str(new_type) + " kind=" + str(new_kind))
-		if self.ble.scanned[new_mac] != nil
-			self.save_trainer_name(self.ble.scanned[new_mac]["name"])
+		self.flush_logs()
+		var new_entry = self.ble.scanned.find(new_mac)
+		if new_entry != nil
+			self.save_trainer_name(new_entry["name"])
 		end
 		var same = (new_mac == self.trainer_mac && new_kind == self.device_kind)
 		if same && (self.connected || self.connecting)
@@ -416,19 +483,12 @@ class WattVibeDriver
 		var scan_active = false
 		if self.ble != nil
 			for mac: self.ble.scanned_order
-				var d = self.ble.scanned[mac]
-				devs.push({"mac": d["mac"], "name": d["name"], "type": d["type"], "rssi": d["rssi"], "kind": d["kind"]})
+				var d = self.ble.scanned.find(mac)
+				if d != nil
+					devs.push({"mac": d["mac"], "name": d["name"], "type": d["type"], "rssi": d["rssi"], "kind": d["kind"]})
+				end
 			end
 			scan_active = self.ble.scan_active
-		end
-		if size(self.trainer_mac) == 12 && size(self.trainer_name) > 0
-			var already_listed = false
-			for d: devs
-				if d["mac"] == self.trainer_mac  already_listed = true  end
-			end
-			if !already_listed
-				devs.push({"mac": self.trainer_mac, "name": self.trainer_name, "type": self.trainer_type, "rssi": 0})
-			end
 		end
 		var z
 		if self.device_kind == 2
@@ -462,11 +522,39 @@ class WattVibeDriver
 		}
 	end
 
+	def flush_logs()
+		if !self.log_dirty  return  end
+		self.log_dirty = false
+		try
+			var f = open("wattvibe.log", "w")
+			for line: self.logs
+				f.write(line + "\n")
+			end
+			f.close()
+			print("[WV] flushed " + str(size(self.logs)) + " log lines to flash")
+		except .. as e, m
+			print("[WV] flush_logs ERROR: " + str(e) + ": " + str(m))
+		end
+	end
+
+	# Important events: stored in ring buffer AND printed to Berry console
 	def add_log(msg)
 		self.logs.push(msg)
 		if size(self.logs) > self.log_limit
 			self.logs.remove(0)
 		end
+		self.log_dirty = true
+		print("[WV +" + str(tasmota.millis()) + "ms] " + msg)
+	end
+
+	# High-frequency events (notifications): ring buffer only, no print
+	# Calling print() at ~5x per second causes Berry watchdog crashes
+	def add_vlog(msg)
+		self.logs.push(msg)
+		if size(self.logs) > self.log_limit
+			self.logs.remove(0)
+		end
+		self.log_dirty = true
 	end
 
 	# --- Tasmota driver interface ---
@@ -486,6 +574,14 @@ class WattVibeDriver
 	end
 
 	def every_second()
+		if self.ble != nil && self.ble.scan_active && tasmota.millis() >= self.ble.scan_end_ms
+			self.ble.stop_scan()
+		end
+		self.log_flush_ctr += 1
+		if self.log_flush_ctr >= 5
+			self.log_flush_ctr = 0
+			self.flush_logs()
+		end
 	end
 end
 
