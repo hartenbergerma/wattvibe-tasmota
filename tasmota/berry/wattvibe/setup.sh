@@ -8,10 +8,6 @@ $CURL -G "http://$HOST/cm" \
   --data-urlencode "cmnd=Hostname $HOSTNAME" | cat
 echo ""
 
-echo "Enabling Bluetooth (SetOption115)..."
-$CURL -G "http://$HOST/cm" \
-  --data-urlencode "cmnd=SetOption115 1" | cat
-echo ""
 
 echo "Enabling mDNS (SetOption55)..."
 $CURL -G "http://$HOST/cm" \
