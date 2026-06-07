@@ -86,16 +86,7 @@ class WebHandler
 		webserver.content_send_style(".wv{max-width:900px;margin:auto} .wv .row{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap} pre{white-space:pre-wrap;background:#111;color:#eee;padding:.75rem;border-radius:.35rem} .ph{color:#aaa;font-size:.8rem;margin:.75rem 0 .2rem} .pp{opacity:.55}")
 		webserver.content_send("<div class='wv'>")
 		webserver.content_send("<h2>WattVibe Debug Logs</h2>")
-		webserver.content_send("<form method='get' action='/app/logs'><div class='row'><button type='submit'>Refresh</button><button type='submit' name='clear' value='1'>Clear current</button><a href='/app'>Back</a></div></form>")
-		if size(d.prev_logs) > 0
-			webserver.content_send("<p class='ph'>&#9650; Previous session</p>")
-			webserver.content_send("<pre class='pp'>")
-			for line: d.prev_logs
-				webserver.content_send(webserver.html_escape(line) + "\n")
-			end
-			webserver.content_send("</pre>")
-			webserver.content_send("<p class='ph'>&#9660; Current session</p>")
-		end
+		webserver.content_send("<form method='get' action='/app/logs'><div class='row'><button type='submit'>Refresh</button><button type='submit' name='clear' value='1'>Clear</button><a href='/app'>Back</a></div></form>")
 		webserver.content_send("<pre>")
 		for line: d.logs
 			webserver.content_send(webserver.html_escape(line) + "\n")
@@ -112,7 +103,7 @@ class WebHandler
 		if webserver.has_arg("maxhr")      d.set_max_hr(webserver.arg("maxhr"))         end
 		if webserver.has_arg("pace2k")     d.set_pace_2k(webserver.arg("pace2k"))       end
 		if webserver.has_arg("disconnect") d.disconnect()                               end
-		if webserver.has_arg("connect")    d.enable()                                   end
+		if webserver.has_arg("connect")    d.connect()                                  end
 		if webserver.has_arg("kind") && !webserver.has_arg("mac")
 			d.set_device_kind(int(webserver.arg("kind")))
 		end

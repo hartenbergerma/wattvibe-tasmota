@@ -7,155 +7,117 @@ class BLEHandler
 	var scanned
 	var scanned_order
 	var scan_active
-	var scan_pending   # true while waiting for disconnect before starting BLE scan
-	var scan_end_ms    # millis() deadline; every_second() calls stop_scan() once exceeded
-	var conn_cbp        # keep alive: prevents GC from freeing the conn callback closure
-	var adv_cbp         # keep alive: prevents GC from freeing the adv callback closure
-	var last_notify_ms  # rate-limit: millis() of last processed notification
-	var disc_retry_cnt  # retries of BLE.run(5) when disconnect fails before scan
+	var scan_end_ms
+	var conn_cbp
+	var adv_cbp
+	var last_notify_ms
+	var disc_retry_cnt
 
 	def init(driver)
 		import BLE
-		self.driver          = driver
-		self.cbuf            = bytes(-128)
-		self.abuf            = bytes(-96)
-		self.scanned         = {}
-		self.scanned_order   = []
-		self.scan_active     = false
-		self.scan_pending    = false
-		self.scan_end_ms     = 0
-		self.last_notify_ms  = 0
-		self.disc_retry_cnt  = 0
+		self.driver         = driver
+		self.cbuf           = bytes(-128)
+		self.abuf           = bytes(-96)
+		self.scanned        = {}
+		self.scanned_order  = []
+		self.scan_active    = false
+		self.scan_end_ms    = 0
+		self.last_notify_ms = 0
+		self.disc_retry_cnt = 0
 		self.conn_cbp = tasmota.gen_cb(/e,o,u,h -> self.conn_cb(e,o,u,h))
 		BLE.conn_cb(self.conn_cbp, self.cbuf)
-		self._log("BLEHandler init: conn_cb registered cbuf=" + str(size(self.cbuf)) + "B abuf=" + str(size(self.abuf)) + "B")
+		self._log("init: cbuf=" + str(size(self.cbuf)) + "B abuf=" + str(size(self.abuf)) + "B")
 	end
 
 	def _log(msg)
-		self.driver.add_log(msg)
+		self.driver.add_log("ble: " + msg)
 	end
 
-	def _vlog(msg)
-		self.driver.add_vlog(msg)
+	def valid_mac(mac)
+		return mac != nil && size(mac) == 12
 	end
 
 	def connect(mac, atype, kind)
 		import BLE
-		self._log("BLE connect: mac=" + str(mac) + " atype=" + str(atype) + " kind=" + str(kind))
+		self._log("connect: " + str(mac) + " atype=" + str(atype) + " kind=" + str(kind))
 		BLE.set_MAC(bytes(mac), atype)
 		if kind == 2
-			self._log("BLE connect: svc=180D chr=2A37 (heart rate)")
 			BLE.set_svc("180D", true)
 			BLE.set_chr("2A37")
 		elif kind == 1
-			self._log("BLE connect: svc=1826 chr=2AD1 (rower)")
 			BLE.set_svc("1826", true)
 			BLE.set_chr("2AD1")
 		else
-			self._log("BLE connect: svc=1826 chr=2AD2 (indoor bike)")
 			BLE.set_svc("1826", true)
 			BLE.set_chr("2AD2")
 		end
-		self._log("BLE connect: calling BLE.run(3)")
 		BLE.run(3)
 	end
 
 	def disconnect()
 		import BLE
-		self._log("BLE disconnect: scan_pending=" + str(self.scan_pending) + " -> clearing, calling BLE.run(5)")
-		self.scan_pending = false  # cancel any scan that was waiting for this disconnect
+		self._log("disconnect: BLE.run(5)")
+		self.disc_retry_cnt = 0
 		BLE.run(5)
-	end
-
-	def valid_mac(mac)
-		if mac == nil
-			return false
-		end
-		return size(mac) == 12
 	end
 
 	def _retry_disc()
 		import BLE
+		if self.driver.state != "disconnecting"
+			self._log("retry_disc: state=" + self.driver.state + ", skipping")
+			self.disc_retry_cnt = 0
+			return
+		end
+		self._log("retry disconnect #" + str(self.disc_retry_cnt))
 		BLE.run(5)
 	end
 
 	def conn_cb(error, op, uuid, handle)
-		# op=103 (NOTIFY): throttle to 200ms (5Hz max) to prevent Berry GC pressure
-		# from burst notifications; cbuf always holds the latest value so nothing is lost
+		# Throttle GATT notifications to 200ms to prevent Berry GC pressure from burst traffic
 		if op == 103 && error == 0
 			var now = tasmota.millis()
-			if now - self.last_notify_ms < 200
-				return
-			end
+			if now - self.last_notify_ms < 200  return  end
 			self.last_notify_ms = now
 			self.handle_notify()
 			return
 		end
-		# All other ops are rare (connect, disconnect, errors) — full logging is safe
-		self._log("conn_cb: err=" + str(error) + " op=" + str(op) + " uuid=" + str(uuid) + " handle=" + str(handle) + " scan_pending=" + str(self.scan_pending))
-		if error != 0
-			self._log("conn_cb: ERROR on op=" + str(op) + " err=" + str(error))
-			if op == 5 || op == 3
-				# Stray error: already idle and no scan queued — NimBLE draining old state, ignore.
-				# Acting on these would call on_disconnected() redundantly and, more importantly,
-				# their presence means a previous disconnect failed, leaving a NimBLE zombie.
-				if !self.driver.connected && !self.driver.connecting && !self.scan_pending
-					self._log("conn_cb: stray error, already idle, ignoring")
-					return
-				end
-				self._log("conn_cb: error on connect/disconnect op -> on_disconnected")
-				self.driver.on_disconnected()
-				if self.scan_pending
-					if op == 5
-						# BLE.run(5) failed: NimBLE still has a live connection entry.
-						# Retry the disconnect (up to 3×) before starting the scan;
-						# skipping this causes a NimBLE crash on the next BLE.run(3).
-						self.disc_retry_cnt += 1
-						if self.disc_retry_cnt <= 3
-							var delay = self.disc_retry_cnt * 500
-							self._log("conn_cb: disconnect failed, retry " + str(self.disc_retry_cnt) + " in " + str(delay) + "ms")
-							tasmota.set_timer(delay, /-> self._retry_disc(), "wv_disc_retry")
-						else
-							self._log("conn_cb: disconnect still failing after 3 retries, forcing scan")
-							self.disc_retry_cnt = 0
-							self.scan_pending = false
-							tasmota.set_timer(1000, /-> self._do_scan(), "wv_doscan")
-						end
-					else
-						# op==3 connect failed while scan was waiting — proceed to scan
-						self._log("conn_cb: connect failed with scan pending -> _do_scan in 100ms")
-						self.disc_retry_cnt = 0
-						self.scan_pending = false
-						tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")
-					end
-				end
-			else
-				self._log("conn_cb: error on unexpected op=" + str(op) + " -> on_ble_error")
-				self.driver.on_ble_error(error)
-			end
-			return
-		end
-
+		self._log("conn_cb: err=" + str(error) + " op=" + str(op) + " uuid=" + str(uuid))
 		if op == 3
 			self.disc_retry_cnt = 0
-			self._log("conn_cb: op=3 CONNECTED -> on_connected")
-			self.driver.on_connected()
-		elif op == 5
-			self.disc_retry_cnt = 0
-			self._log("conn_cb: op=5 DISCONNECTED -> on_disconnected")
-			# Stray clean disconnect while already idle — ignore
-			if !self.driver.connected && !self.driver.connecting && !self.scan_pending
-				self._log("conn_cb: stray disconnect, already idle, ignoring")
-				return
+			if error == 0
+				self.driver.on_connected()
+			else
+				self.driver.on_connect_failed(error)
 			end
-			self.driver.on_disconnected()
-			if self.scan_pending
-				self._log("conn_cb: scan_pending -> scheduling _do_scan in 100ms")
-				self.scan_pending = false
-				tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")
+		elif op == 5
+			if error == 0
+				self.disc_retry_cnt = 0
+				self.driver.on_disconnected()
+			else
+				# Stray op=5 error arriving after we already completed the disconnect (e.g. NimBLE
+				# sends a second error callback 70ms after the success callback). Ignore it — calling
+				# BLE.run(5) again on an already-idle NimBLE leaves it thinking it's "already connecting",
+				# causing BLE.run(3) to fail with err=6 (BLE_HS_EALREADY) indefinitely.
+				if self.driver.state != "disconnecting"
+					self._log("conn_cb: stray op=5 err=" + str(error) + " in state=" + self.driver.state + ", ignoring")
+					self.disc_retry_cnt = 0
+					return
+				end
+				# BLE.run(5) failed while still disconnecting: NimBLE still holds the connection entry.
+				# Retry before forwarding; skipping this causes a crash on the next BLE.run(3).
+				self.disc_retry_cnt += 1
+				if self.disc_retry_cnt <= 3
+					var delay = self.disc_retry_cnt * 500
+					self._log("disconnect failed err=" + str(error) + ", retry " + str(self.disc_retry_cnt) + " in " + str(delay) + "ms")
+					tasmota.set_timer(delay, /-> self._retry_disc(), "wv_disc_retry")
+				else
+					self._log("disconnect still failing after " + str(self.disc_retry_cnt - 1) + " retries, treating as done")
+					self.disc_retry_cnt = 0
+					self.driver.on_disconnected()
+				end
 			end
 		else
-			self._log("conn_cb: unhandled op=" + str(op) + " uuid=" + str(uuid) + " handle=" + str(handle))
+			self._log("conn_cb: unhandled op=" + str(op))
 		end
 	end
 
@@ -189,7 +151,6 @@ class BLEHandler
 		else
 			# Some trainers set bit 2=1 (cadence "absent") but still transmit the cadence field.
 			# Detect by checking if dlen is exactly 2 bytes more than all declared fields account for.
-			# exp = bytes from pos to end if cadence were truly absent (power + any later declared fields).
 			var exp = 2  # Instantaneous Power (SINT16)
 			if (flags & 0x0008) != 0  exp += 2  end  # Average Cadence
 			if (flags & 0x0010) != 0  exp += 3  end  # Total Distance (UINT24)
@@ -219,7 +180,7 @@ class BLEHandler
 		var flags = self.cbuf[1] | (self.cbuf[2] << 8)
 		var pos   = 3
 
-		if (flags & 0x0001) == 0  pos += 3  end  # Stroke Rate (UINT8) + Stroke Count (UINT16), present when bit 0 = 0
+		if (flags & 0x0001) == 0  pos += 3  end  # Stroke Rate (UINT8) + Stroke Count (UINT16)
 		if (flags & 0x0002) != 0  pos += 1  end  # Average Stroke Rate (UINT8)
 		if (flags & 0x0004) != 0  pos += 3  end  # Total Distance (UINT24)
 		if (flags & 0x0008) != 0  pos += 2  end  # Instantaneous Pace
@@ -263,75 +224,42 @@ class BLEHandler
 
 	def start_scan()
 		import BLE
-		self._log("BLE start_scan: connected=" + str(self.driver.connected) + " connecting=" + str(self.driver.connecting) + " scan_active=" + str(self.scan_active))
-		self.driver.desired = false
 		self.scanned       = {}
 		self.scanned_order = []
-		self.scan_active   = true  # set now so on_disconnected() knows a scan is coming
-		self.scan_end_ms   = tasmota.millis() + 12000  # fallback deadline; _do_scan() tightens to 8s
-		if self.driver.connected || self.driver.connecting
-			# Defer starting the BLE scan until the disconnect callback fires.
-			# Calling BLE.adv_cb while still connected races with BLE.run(5) and
-			# leaves the BLE stack in a bad state for the next connection attempt.
-			self._log("BLE start_scan: must disconnect first -> scan_pending=true BLE.run(5)")
-			self.scan_pending = true
-			BLE.run(5)
-		else
-			self._log("BLE start_scan: not connected -> _do_scan directly")
-			self._do_scan()
-		end
-	end
-
-	def _do_scan()
-		import BLE
-		self.scan_pending = false
-		self.scan_end_ms  = tasmota.millis() + 8000  # 8s from when BLE scan actually starts
-		self._log("_do_scan: registering adv callback end_ms=" + str(self.scan_end_ms))
+		self.scan_active   = true
+		self.scan_end_ms   = tasmota.millis() + 8000
+		self._log("start_scan: registering adv callback, end_ms=" + str(self.scan_end_ms))
 		BLE.serv_cb(nil)
 		BLE.adv_cb(nil)
 		self.adv_cbp = tasmota.gen_cb(/svc,manu -> self.adv_cb(svc,manu))
 		BLE.adv_cb(self.adv_cbp, self.abuf)
-		self._log("_do_scan: BLE advertisement scan running")
-		# No timer here — every_second() in the driver calls stop_scan() once scan_end_ms passes.
-		# Timers called from inside BLE callbacks are unreliable on this platform.
 	end
 
 	def stop_scan()
 		import BLE
-		if !self.scan_active
-			self._log("stop_scan: already inactive, skip")
-			return
-		end
-		self._log("stop_scan: stopping scan found=" + str(size(self.scanned_order)) + " devices")
-		self.scan_active = false  # clear first so any exception below doesn't leave us stuck
-		# Do NOT null adv_cbp here. BLE.adv_cb(nil) is best-effort and may silently fail,
-		# leaving NimBLE with a C-level pointer to the closure. If Berry GC then collects
-		# it (because adv_cbp = nil), NimBLE calls into freed memory on the next BLE
-		# operation (BLE.run(3)) → crash. Keep the closure alive until _do_scan()
-		# overwrites it on the next scan (at which point BLE.adv_cb(nil) has already run).
-		try BLE.adv_cb(nil) except .. end  # best-effort; BLE may be in a bad state
-		# Leave driver.desired as-is: if the user clicked Connect during the scan,
-		# that intent is preserved and ensure_connection() will pick it up.
+		if !self.scan_active  return  end
+		self._log("stop_scan: found=" + str(size(self.scanned_order)) + " devices")
+		self.scan_active = false
+		# Do NOT null adv_cbp: if BLE.adv_cb(nil) silently fails, NimBLE still holds a C pointer
+		# to the closure. Nulling adv_cbp lets GC free it -> crash on next BLE.run(3).
+		# adv_cbp is overwritten on the next start_scan() after BLE.adv_cb(nil) has already run.
+		try BLE.adv_cb(nil) except .. end
 		self.driver.on_scan_done()
 	end
 
 	def adv_cb(svc, manu)
 		var plen = self.abuf[8]
-		if plen < 1
-			return
-		end
+		if plen < 1  return  end
 		var mac   = self.mac_from_adv()
 		var atype = self.abuf[6]
 		var rssi  = self.abuf.geti(7, 1)
 		var name  = self.parse_name(9, plen)
-		if name == ""
-			name = "Device " + mac
-		end
+		if name == ""  name = "Device " + mac  end
 		var kind = self.parse_kind(9, plen)
 		self.scanned[mac] = {"mac": mac, "name": name, "type": atype, "rssi": rssi, "kind": kind}
 		if self.scanned_order.find(mac) == nil
 			self.scanned_order.push(mac)
-			self.driver.add_log("adv: " + mac + " type=" + str(atype) + " rssi=" + str(rssi) + " name=" + name + " kind=" + str(kind))
+			self.driver.add_log("adv: " + mac + " rssi=" + str(rssi) + " name=" + name + " kind=" + str(kind))
 		end
 	end
 
@@ -346,7 +274,7 @@ class BLEHandler
 		var end_i      = start + plen - 1
 		var has_hr     = false
 		var has_ftms   = false
-		var has_any    = false   # any 16-bit service UUID AD seen
+		var has_any    = false
 		var ftms_flags = -1
 
 		while i <= end_i
@@ -392,9 +320,7 @@ class BLEHandler
 		var s = ""
 		for i: 0..5
 			var b = self.abuf[i]
-			if b < 16
-				s += "0"
-			end
+			if b < 16  s += "0"  end
 			s += string.toupper(format("%x", b))
 		end
 		return s
@@ -405,18 +331,12 @@ class BLEHandler
 		var end_i = start + plen - 1
 		while i <= end_i
 			var alen = self.abuf[i]
-			if alen < 2
-				break
-			end
-			if i + alen > end_i
-				break
-			end
+			if alen < 2  break  end
+			if i + alen > end_i  break  end
 			var typ = self.abuf[i + 1]
 			if typ == 0x09 || typ == 0x08
 				var nlen = alen - 1
-				if nlen < 1
-					return ""
-				end
+				if nlen < 1  return ""  end
 				return self.abuf[(i + 2)..(i + 1 + nlen)].asstring()
 			end
 			i += (alen + 1)
