@@ -6,11 +6,13 @@ class WebHandler
 	var driver
 	var handlers_added
 	var poll_count
+	var last_cmd_ms
 
 	def init(driver)
 		self.driver          = driver
 		self.handlers_added  = false
 		self.poll_count      = 0
+		self.last_cmd_ms     = 0
 	end
 
 	def ensure_handlers()
@@ -30,6 +32,18 @@ class WebHandler
 	end
 
 	def web_cmd()
+		# Rate-limit BLE-affecting commands: rapid double-clicks send two BLE.run() calls
+		# before the first callback fires, leaving NimBLE in a bad state.
+		var now = tasmota.millis()
+		var is_ble_cmd = webserver.has_arg("scan") || webserver.has_arg("connect") || webserver.has_arg("disconnect") || webserver.has_arg("mac")
+		if is_ble_cmd && now - self.last_cmd_ms < 1000
+			self.driver.add_log("cmd: rate-limited (BLE op too soon)")
+			webserver.content_open(200, "application/json")
+			webserver.content_send("{\"busy\":true}")
+			webserver.content_close()
+			return
+		end
+		if is_ble_cmd  self.last_cmd_ms = now  end
 		var log_str = ""
 		for k: ["scan","ftp","maxhr","pace2k","mac","atype","kind","zones","zcolors","disconnect","connect"]
 			if webserver.has_arg(k)
@@ -269,7 +283,7 @@ class WebHandler
 		webserver.content_send("o.value=v.mac;o.textContent=lbl;")
 		webserver.content_send("if(v.mac===cv||(cv===''&&v.mac===d.trainer_mac))o.selected=true;s.appendChild(o);});busy=false;}")
 		webserver.content_send("}).catch(function(){});}")
-		webserver.content_send("setInterval(poll,1000);poll();")
+		webserver.content_send("setInterval(poll,2000);poll();")
 		webserver.content_send("</script></body></html>")
 		webserver.content_close()
 	end

@@ -7,6 +7,7 @@ class WattVibeDriver
 	var web
 	var connected
 	var connecting
+	var disconnecting   # true while BLE.run(5) is in flight for a user-requested disconnect
 	var desired
 	var status
 	var current_power
@@ -30,6 +31,7 @@ class WattVibeDriver
 	def init()
 		self.connected      = false
 		self.connecting     = false
+		self.disconnecting  = false
 		self.desired        = true
 		self.status         = "idle"
 		self.current_power  = 0
@@ -221,14 +223,24 @@ class WattVibeDriver
 		end
 		self.status = "connecting"
 		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type) + " kind=" + str(self.device_kind))
-		self.flush_logs()  # force flush before BLE.run(3) so crash point is always on disk
+		# Flush and clear the ring buffer before BLE.run(3): writing to flash is safe here
+		# (BLE is idle between scan-stop and connect-start), and clearing frees Berry heap
+		# so NimBLE connection allocation doesn't OOM.
+		self.flush_logs()
+		self.logs = []
+		self.log_dirty = false
 		self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind)
 	end
 
 	def disconnect()
 		self.desired = false
+		if self.disconnecting
+			self.add_log("disconnect: already in progress, ignoring")
+			return
+		end
 		self.add_log("disconnect: requested")
 		if self.connected || self.connecting
+			self.disconnecting = true
 			self.status = "disconnecting"
 			self.ble.disconnect()
 		else
@@ -270,6 +282,7 @@ class WattVibeDriver
 		var was_connected  = self.connected
 		self.connected     = false
 		self.connecting    = false
+		self.disconnecting = false
 		self.current_power = 0
 		self.current_hr    = 0
 		self.current_pace  = 0
@@ -348,6 +361,10 @@ class WattVibeDriver
 	def start_scan()
 		if self.ble == nil
 			self.add_log("start_scan: BLE not ready, ignoring")
+			return
+		end
+		if self.ble.scan_active || self.ble.scan_pending
+			self.add_log("start_scan: scan already in progress, ignoring")
 			return
 		end
 		self.add_log("scan: start forgetting mac=" + self.trainer_mac + " connected=" + str(self.connected) + " connecting=" + str(self.connecting))
@@ -580,7 +597,11 @@ class WattVibeDriver
 		self.log_flush_ctr += 1
 		if self.log_flush_ctr >= 5
 			self.log_flush_ctr = 0
-			self.flush_logs()
+			# ESP32-C3 flash/BLE DMA conflict: skip periodic flush while BLE radio is active.
+			# Flushing while scanning or connected causes interference that can crash BLE.run(3).
+			# The explicit flush in connect() still runs (BLE not yet started at that point).
+			var ble_idle = self.ble == nil || (!self.ble.scan_active && !self.ble.scan_pending && !self.connected && !self.connecting)
+			if ble_idle  self.flush_logs()  end
 		end
 	end
 end

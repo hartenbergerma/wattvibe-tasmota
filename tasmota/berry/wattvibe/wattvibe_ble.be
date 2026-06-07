@@ -9,19 +9,23 @@ class BLEHandler
 	var scan_active
 	var scan_pending   # true while waiting for disconnect before starting BLE scan
 	var scan_end_ms    # millis() deadline; every_second() calls stop_scan() once exceeded
-	var conn_cbp       # keep alive: prevents GC from freeing the conn callback closure
-	var adv_cbp        # keep alive: prevents GC from freeing the adv callback closure
+	var conn_cbp        # keep alive: prevents GC from freeing the conn callback closure
+	var adv_cbp         # keep alive: prevents GC from freeing the adv callback closure
+	var last_notify_ms  # rate-limit: millis() of last processed notification
+	var disc_retry_cnt  # retries of BLE.run(5) when disconnect fails before scan
 
 	def init(driver)
 		import BLE
-		self.driver        = driver
-		self.cbuf          = bytes(-128)
-		self.abuf          = bytes(-96)
-		self.scanned       = {}
-		self.scanned_order = []
-		self.scan_active   = false
-		self.scan_pending  = false
-		self.scan_end_ms   = 0
+		self.driver          = driver
+		self.cbuf            = bytes(-128)
+		self.abuf            = bytes(-96)
+		self.scanned         = {}
+		self.scanned_order   = []
+		self.scan_active     = false
+		self.scan_pending    = false
+		self.scan_end_ms     = 0
+		self.last_notify_ms  = 0
+		self.disc_retry_cnt  = 0
 		self.conn_cbp = tasmota.gen_cb(/e,o,u,h -> self.conn_cb(e,o,u,h))
 		BLE.conn_cb(self.conn_cbp, self.cbuf)
 		self._log("BLEHandler init: conn_cb registered cbuf=" + str(size(self.cbuf)) + "B abuf=" + str(size(self.abuf)) + "B")
@@ -70,10 +74,20 @@ class BLEHandler
 		return size(mac) == 12
 	end
 
+	def _retry_disc()
+		import BLE
+		BLE.run(5)
+	end
+
 	def conn_cb(error, op, uuid, handle)
-		# op=103 (NOTIFY) fires ~1Hz — handle with no print to avoid watchdog crashes
+		# op=103 (NOTIFY): throttle to 200ms (5Hz max) to prevent Berry GC pressure
+		# from burst notifications; cbuf always holds the latest value so nothing is lost
 		if op == 103 && error == 0
-			self._vlog("conn_cb: notify h=" + str(handle))
+			var now = tasmota.millis()
+			if now - self.last_notify_ms < 200
+				return
+			end
+			self.last_notify_ms = now
 			self.handle_notify()
 			return
 		end
@@ -82,14 +96,38 @@ class BLEHandler
 		if error != 0
 			self._log("conn_cb: ERROR on op=" + str(op) + " err=" + str(error))
 			if op == 5 || op == 3
+				# Stray error: already idle and no scan queued — NimBLE draining old state, ignore.
+				# Acting on these would call on_disconnected() redundantly and, more importantly,
+				# their presence means a previous disconnect failed, leaving a NimBLE zombie.
+				if !self.driver.connected && !self.driver.connecting && !self.scan_pending
+					self._log("conn_cb: stray error, already idle, ignoring")
+					return
+				end
 				self._log("conn_cb: error on connect/disconnect op -> on_disconnected")
 				self.driver.on_disconnected()
-				# Defer _do_scan() so it runs after BLE.loop() returns.
-				# Calling BLE.adv_cb() from inside a BLE callback corrupts NimBLE state.
 				if self.scan_pending
-					self._log("conn_cb: scan_pending -> scheduling _do_scan in 100ms")
-					self.scan_pending = false
-					tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")
+					if op == 5
+						# BLE.run(5) failed: NimBLE still has a live connection entry.
+						# Retry the disconnect (up to 3×) before starting the scan;
+						# skipping this causes a NimBLE crash on the next BLE.run(3).
+						self.disc_retry_cnt += 1
+						if self.disc_retry_cnt <= 3
+							var delay = self.disc_retry_cnt * 500
+							self._log("conn_cb: disconnect failed, retry " + str(self.disc_retry_cnt) + " in " + str(delay) + "ms")
+							tasmota.set_timer(delay, /-> self._retry_disc(), "wv_disc_retry")
+						else
+							self._log("conn_cb: disconnect still failing after 3 retries, forcing scan")
+							self.disc_retry_cnt = 0
+							self.scan_pending = false
+							tasmota.set_timer(1000, /-> self._do_scan(), "wv_doscan")
+						end
+					else
+						# op==3 connect failed while scan was waiting — proceed to scan
+						self._log("conn_cb: connect failed with scan pending -> _do_scan in 100ms")
+						self.disc_retry_cnt = 0
+						self.scan_pending = false
+						tasmota.set_timer(100, /-> self._do_scan(), "wv_doscan")
+					end
 				end
 			else
 				self._log("conn_cb: error on unexpected op=" + str(op) + " -> on_ble_error")
@@ -99,10 +137,17 @@ class BLEHandler
 		end
 
 		if op == 3
+			self.disc_retry_cnt = 0
 			self._log("conn_cb: op=3 CONNECTED -> on_connected")
 			self.driver.on_connected()
 		elif op == 5
+			self.disc_retry_cnt = 0
 			self._log("conn_cb: op=5 DISCONNECTED -> on_disconnected")
+			# Stray clean disconnect while already idle — ignore
+			if !self.driver.connected && !self.driver.connecting && !self.scan_pending
+				self._log("conn_cb: stray disconnect, already idle, ignoring")
+				return
+			end
 			self.driver.on_disconnected()
 			if self.scan_pending
 				self._log("conn_cb: scan_pending -> scheduling _do_scan in 100ms")
@@ -116,19 +161,14 @@ class BLEHandler
 
 	def handle_notify()
 		var kind = self.driver.device_kind
-		var dlen = self.cbuf[0]
-		self._vlog("notify: kind=" + str(kind) + " dlen=" + str(dlen))
 		if kind == 2
 			var hr = self.parse_hr_measurement()
-			self._vlog("notify: hr=" + str(hr) + "bpm")
 			if hr != nil  self.driver.on_hr(hr)  end
 		elif kind == 1
 			var pace = self.parse_pace_rower()
-			self._vlog("notify: pace=" + str(pace) + "s/500m")
 			if pace != nil  self.driver.on_pace(pace)  end
 		else
 			var power = self.parse_power_indoor_bike()
-			self._vlog("notify: power=" + str(power) + "W")
 			if power != nil  self.driver.on_power(power)  end
 		end
 	end
@@ -264,7 +304,11 @@ class BLEHandler
 		end
 		self._log("stop_scan: stopping scan found=" + str(size(self.scanned_order)) + " devices")
 		self.scan_active = false  # clear first so any exception below doesn't leave us stuck
-		self.adv_cbp     = nil    # release closure so GC can reclaim it
+		# Do NOT null adv_cbp here. BLE.adv_cb(nil) is best-effort and may silently fail,
+		# leaving NimBLE with a C-level pointer to the closure. If Berry GC then collects
+		# it (because adv_cbp = nil), NimBLE calls into freed memory on the next BLE
+		# operation (BLE.run(3)) → crash. Keep the closure alive until _do_scan()
+		# overwrites it on the next scan (at which point BLE.adv_cb(nil) has already run).
 		try BLE.adv_cb(nil) except .. end  # best-effort; BLE may be in a bad state
 		# Leave driver.desired as-is: if the user clicked Connect during the scan,
 		# that intent is preserved and ensure_connection() will pick it up.
