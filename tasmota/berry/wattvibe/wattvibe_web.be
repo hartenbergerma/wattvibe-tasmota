@@ -45,7 +45,7 @@ class WebHandler
 		end
 		if is_ble_cmd  self.last_cmd_ms = now  end
 		var log_str = ""
-		for k: ["scan","ftp","maxhr","pace2k","mac","atype","kind","zones","zcolors","disconnect","connect"]
+		for k: ["scan","ftp","maxhr","pace2k","mac","atype","kind","zones","zcolors","restart"]
 			if webserver.has_arg(k)
 				if size(log_str) > 0  log_str += ","  end
 				log_str += k + "=" + webserver.arg(k)
@@ -102,8 +102,7 @@ class WebHandler
 		if webserver.has_arg("ftp")        d.set_ftp(webserver.arg("ftp"))              end
 		if webserver.has_arg("maxhr")      d.set_max_hr(webserver.arg("maxhr"))         end
 		if webserver.has_arg("pace2k")     d.set_pace_2k(webserver.arg("pace2k"))       end
-		if webserver.has_arg("disconnect") d.disconnect()                               end
-		if webserver.has_arg("connect")    d.connect()                                  end
+		if webserver.has_arg("restart")    d.do_restart()                              end
 		if webserver.has_arg("kind") && !webserver.has_arg("mac")
 			d.set_device_kind(int(webserver.arg("kind")))
 		end
@@ -200,8 +199,7 @@ class WebHandler
 		webserver.content_send("<div class='r'><strong style='flex:1'>Connection</strong><button class='info' onclick='showTip(this,\"dev\")'>ⓘ</button></div>")
 		webserver.content_send("<div class='r'>")
 		webserver.content_send("<button onclick='ac(this)' data-p='scan=1'>Scan</button>")
-		webserver.content_send("<button class='gn' onclick='ac(this)' data-p='connect=1'>Connect</button>")
-		webserver.content_send("<button class='rd' onclick='ac(this)' data-p='disconnect=1'>Disconnect</button>")
+		webserver.content_send("<button id='btn-restart' class='gn' data-p='restart=1' style='display:none' onclick=\"var b=this;b.disabled=true;b.style.background='#888';b.textContent='Restarting…';cmd(b.dataset.p)\">Restart &amp; Connect</button>")
 		webserver.content_send("</div>")
 		webserver.content_send("<select id='devs' onchange='sd(this)'><option value=''>-- scan first --</option></select>")
 		webserver.content_send("</div>")
@@ -215,7 +213,7 @@ class WebHandler
 		webserver.content_send("maxhr:'Maximum Heart Rate is the highest heart rate you can safely reach during exercise.<br><br>It is used to calculate your heart rate training zones.<br><br>Tap <b>Zones</b> to customize the zone thresholds.',")
 		webserver.content_send("pace:'Your target 2000m rowing pace in seconds (e.g. 420 = 7:00/500m).<br><br>It is used to calculate your pace-based training zones.<br><br>Tap <b>Zones</b> to customize the zone thresholds.',")
 		webserver.content_send("bri:'Controls the brightness of the LED indicator strip.',")
-		webserver.content_send("dev:'<b>How to connect a device:</b><br>1. Tap Scan<br>2. Select your device from the list<br>3. Tap Connect<br><br>The device type (Bike/Rower/HR) is detected automatically from the BLE advertisement.<br><br>The device will reconnect automatically whenever possible.<br><br>To connect a different device, tap Disconnect and start again.'};")
+		webserver.content_send("dev:'<b>How to connect a new device:</b><br>1. Click </b>Scan</b><br>2. Select your device from the list<br>3. Click </b>Restart & Connect</b><br>The device will reconnect automatically whenever possible.<br><br>To connect a different device, scan again.'};")
 		webserver.content_send("var tipEl=g('tip');")
 		webserver.content_send("function showTip(el,k){tipEl.innerHTML=TIPS[k];tipEl.style.display='block';var r=el.getBoundingClientRect(),tw=tipEl.offsetWidth,th=tipEl.offsetHeight;var x=Math.min(r.left,window.innerWidth-tw-8);var y=r.bottom+6;if(y+th>window.innerHeight)y=r.top-th-6;tipEl.style.left=Math.max(8,x)+'px';tipEl.style.top=y+'px';}")
 		webserver.content_send("document.addEventListener('click',function(e){if(!tipEl.contains(e.target)&&!e.target.classList.contains('info'))tipEl.style.display='none';});")
@@ -273,6 +271,7 @@ class WebHandler
 		webserver.content_send("else if(v.kind===-2){lbl+=' (!) unsupported';o.disabled=true;o.style.opacity='0.4';}")
 		webserver.content_send("o.value=v.mac;o.textContent=lbl;")
 		webserver.content_send("if(v.mac===cv||(cv===''&&v.mac===d.trainer_mac))o.selected=true;s.appendChild(o);});busy=false;}")
+		webserver.content_send("var cr=d.state==='disconnected'&&d.trainer_mac&&d.trainer_mac.length===12;g('btn-restart').style.display=cr?'':'none';")
 		webserver.content_send("}).catch(function(){});}")
 		webserver.content_send("setInterval(poll,2000);poll();")
 		webserver.content_send("</script></body></html>")

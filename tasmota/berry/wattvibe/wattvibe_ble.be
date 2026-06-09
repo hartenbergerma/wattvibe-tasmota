@@ -94,10 +94,16 @@ class BLEHandler
 				self.disc_retry_cnt = 0
 				self.driver.on_disconnected()
 			else
-				# Stray op=5 error arriving after we already completed the disconnect (e.g. NimBLE
-				# sends a second error callback 70ms after the success callback). Ignore it — calling
-				# BLE.run(5) again on an already-idle NimBLE leaves it thinking it's "already connecting",
-				# causing BLE.run(3) to fail with err=6 (BLE_HS_EALREADY) indefinitely.
+				# op=5 with error while connected = remote device lost (powered off, out of range, etc.)
+				if self.driver.state == "connected"
+					self._log("conn_cb: remote disconnect err=" + str(error) + ", triggering reconnect")
+					self.disc_retry_cnt = 0
+					self.driver.on_disconnected()
+					return
+				end
+				# Stray op=5 error in any other non-disconnecting state (e.g. NimBLE sends a second
+				# error callback 70ms after a clean disconnect success). Ignore it — calling BLE.run(5)
+				# again on an already-idle NimBLE causes BLE.run(3) to fail with err=6 indefinitely.
 				if self.driver.state != "disconnecting"
 					self._log("conn_cb: stray op=5 err=" + str(error) + " in state=" + self.driver.state + ", ignoring")
 					self.disc_retry_cnt = 0

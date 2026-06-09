@@ -47,6 +47,7 @@ class WattVibeDriver
 
 		self.light = LightController()
 		self.web   = WebHandler(self)
+		self.web.ensure_handlers()
 		self.apply_saved_thresholds()
 		var cs = persist.find("wattvibe_zcolors", nil)
 		if cs != nil  self.apply_saved_colors(cs)  end
@@ -371,17 +372,21 @@ class WattVibeDriver
 		persist.save()
 	end
 
-	# --- Scan ---
+	# --- Scan / Restart ---
 
-	# Scan: only valid in "disconnected" state
+	# Scan works from any state; force-disconnects first if currently active
 	def start_scan()
 		if self.ble == nil
 			self.add_log("start_scan: BLE not ready")
 			return
 		end
-		if self.state != "disconnected"
-			self.add_log("start_scan: rejected, state=" + self.state)
+		if self.state == "scanning"
+			self.add_log("start_scan: already scanning, ignoring")
 			return
+		end
+		if self.state != "disconnected"
+			self.add_log("scan: force-disconnecting (state=" + self.state + ")")
+			try self.ble.disconnect() except .. end
 		end
 		self.add_log("scan: starting, clearing saved device")
 		self.trainer_mac  = ""
@@ -392,6 +397,11 @@ class WattVibeDriver
 		persist.wattvibe_type = 0
 		self._set_state("scanning")
 		self.ble.start_scan()
+	end
+
+	def do_restart()
+		self.add_log("restart: rebooting")
+		tasmota.set_timer(500, /-> tasmota.cmd("Restart 1"))
 	end
 
 	# --- Settings ---
