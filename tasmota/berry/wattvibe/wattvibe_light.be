@@ -23,8 +23,6 @@ class LightController
 	var hr_thresholds
 	var pace_thresholds
 	var last_power
-	var last_hue
-	var last_sat
 
 	def init()
 		self.zone_colors = []
@@ -33,14 +31,9 @@ class LightController
 		self.hr_thresholds   = self.DEFAULT_HR_THRESHOLDS
 		self.pace_thresholds = self.DEFAULT_PACE_THRESHOLDS
 		self.last_power = nil
-		self.last_hue   = nil
-		self.last_sat   = nil
 	end
 
 	def set_color(hue, sat)
-		if self.last_power == true && self.last_hue == hue && self.last_sat == sat
-			return
-		end
 		if sat == 0
 			# Use CT mode to engage the white LED channel instead of RGB mixing
 			light.set({"power": true, "ct": 250})
@@ -48,8 +41,6 @@ class LightController
 			light.set({"power": true, "hue": hue, "sat": sat})
 		end
 		self.last_power = true
-		self.last_hue   = hue
-		self.last_sat   = sat
 	end
 
 	def set_power(power)
@@ -58,10 +49,6 @@ class LightController
 		end
 		light.set({"power": power})
 		self.last_power = power
-		if power == false
-			self.last_hue = nil
-			self.last_sat = nil
-		end
 	end
 
 	# Returns zone index 0-5 for a ratio vs 5 upper-bound thresholds

@@ -236,7 +236,11 @@ class BLEHandler
 		self.scan_end_ms   = tasmota.millis() + 8000
 		self._log("start_scan: registering adv callback, end_ms=" + str(self.scan_end_ms))
 		BLE.serv_cb(nil)
-		BLE.adv_cb(nil)
+		# Do NOT call BLE.adv_cb(nil) here: old adv_cbp must stay GC-rooted until after
+		# BLE.adv_cb(new_cbp) atomically replaces the C pointer inside NimBLE.
+		# Calling nil first creates a window where NimBLE has no pointer, then a new one —
+		# if the old nil call silently failed, the old pointer was just overwritten without
+		# the old closure being freed (adv_cbp still holds it). Safe.
 		self.adv_cbp = tasmota.gen_cb(/svc,manu -> self.adv_cb(svc,manu))
 		BLE.adv_cb(self.adv_cbp, self.abuf)
 	end

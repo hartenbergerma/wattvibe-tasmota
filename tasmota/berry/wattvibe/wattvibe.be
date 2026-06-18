@@ -14,6 +14,7 @@ class WattVibeDriver
 	var connect_started_ms
 	var auto_disconnected_at
 	var connect_retry_ms
+	var scan_pending
 	var trainer_mac
 	var trainer_name
 	var trainer_type
@@ -34,6 +35,7 @@ class WattVibeDriver
 		self.connect_started_ms  = 0
 		self.auto_disconnected_at = 0
 		self.connect_retry_ms    = 2000
+		self.scan_pending        = false
 		self.profile_name   = "ftms-bike"
 		self.logs           = []
 
@@ -273,6 +275,14 @@ class WattVibeDriver
 			self.add_log("on_connected: unexpected in state=" + self.state + ", ignoring")
 			return
 		end
+		if self.scan_pending
+			# Scan was requested while BLE.run(3) was in flight; now that we're fully
+			# connected it is safe to call BLE.run(5) — on_disconnected() starts the scan.
+			self.add_log("on_connected: scan pending, disconnecting")
+			self._set_state("disconnecting")
+			self.ble.disconnect()
+			return
+		end
 		self.connect_retry_ms = 2000  # reset for any future reconnect after unexpected loss
 		self._set_state("connected")
 		self.light.set_power(true)
@@ -295,6 +305,18 @@ class WattVibeDriver
 		self.current_power = 0
 		self.current_hr    = 0
 		self.current_pace  = 0
+		if self.scan_pending
+			self.scan_pending = false
+			self.add_log("on_disconnected: starting deferred scan")
+			self.light.set_color(0, 0)
+			if self.ble != nil
+				self.ble.scanned       = {}
+				self.ble.scanned_order = []
+			end
+			self._set_state("scanning")
+			self.ble.start_scan()
+			return
+		end
 		if self.state == "disconnecting"
 			self.add_log("on_disconnected: user-initiated, going to disconnected")
 			self.light.set_color(0, 0)
@@ -319,6 +341,13 @@ class WattVibeDriver
 	def on_connect_failed(error)
 		if self.state != "connecting"
 			self.add_log("on_connect_failed: stray in state=" + self.state + ", ignoring")
+			return
+		end
+		if self.scan_pending
+			self.scan_pending = false
+			self.add_log("on_connect_failed: starting deferred scan (err=" + str(error) + ")")
+			self._set_state("scanning")
+			self.ble.start_scan()
 			return
 		end
 		self.add_log("on_connect_failed: error=" + str(error) + ", will auto-retry in 10s")
@@ -346,7 +375,8 @@ class WattVibeDriver
 
 	def on_scan_done()
 		if self.state != "scanning"
-			self.add_log("on_scan_done: unexpected in state=" + self.state)
+			self.add_log("on_scan_done: unexpected in state=" + self.state + ", ignoring")
+			return
 		end
 		if self.ble != nil && size(self.trainer_mac) == 12
 			var dev = self.ble.scanned.find(self.trainer_mac)
@@ -374,7 +404,6 @@ class WattVibeDriver
 
 	# --- Scan / Restart ---
 
-	# Scan works from any state; force-disconnects first if currently active
 	def start_scan()
 		if self.ble == nil
 			self.add_log("start_scan: BLE not ready")
@@ -384,19 +413,36 @@ class WattVibeDriver
 			self.add_log("start_scan: already scanning, ignoring")
 			return
 		end
-		if self.state != "disconnected"
-			self.add_log("scan: force-disconnecting (state=" + self.state + ")")
-			try self.ble.disconnect() except .. end
-		end
-		self.add_log("scan: starting, clearing saved device")
+		# Always clear the saved device immediately
+		self.add_log("scan: clearing saved device")
 		self.trainer_mac  = ""
 		self.trainer_name = ""
 		self.trainer_type = 0
 		persist.wattvibe_mac  = ""
 		persist.wattvibe_name = ""
 		persist.wattvibe_type = 0
-		self._set_state("scanning")
-		self.ble.start_scan()
+		if self.state == "disconnected" || self.state == "auto_disconnected"
+			# No active BLE operation — start immediately
+			self._set_state("scanning")
+			self.ble.start_scan()
+		elif self.state == "disconnecting"
+			# Already disconnecting — don't send a second BLE.run(5); wait for the
+			# existing disconnect to complete and start scan from on_disconnected().
+			self.add_log("scan: deferred, awaiting disconnect")
+			self.scan_pending = true
+		elif self.state == "connecting"
+			# BLE.run(3) is in flight — issuing BLE.run(5) concurrently corrupts NimBLE.
+			# Keep state as "connecting" so the 60s watchdog still applies; the pending
+			# flag is picked up by on_connected / on_connect_failed / on_disconnected.
+			self.add_log("scan: deferred, awaiting connect result")
+			self.scan_pending = true
+		else
+			# "connected" — safe to disconnect now
+			self.add_log("scan: disconnecting before scan")
+			self.scan_pending = true
+			self._set_state("disconnecting")
+			self.ble.disconnect()
+		end
 	end
 
 	def do_restart()
