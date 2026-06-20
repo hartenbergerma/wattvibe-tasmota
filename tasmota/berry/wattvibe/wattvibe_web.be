@@ -1,6 +1,5 @@
 import webserver
 import json
-import light
 
 class WebHandler
 	var driver
@@ -45,7 +44,7 @@ class WebHandler
 		end
 		if is_ble_cmd  self.last_cmd_ms = now  end
 		var log_str = ""
-		for k: ["scan","ftp","maxhr","pace2k","mac","atype","kind","zones","zcolors","restart"]
+		for k: ["scan","ftp","maxhr","pace2k","bri","ct","mac","atype","kind","zones","zcolors","restart"]
 			if webserver.has_arg(k)
 				if size(log_str) > 0  log_str += ","  end
 				log_str += k + "=" + webserver.arg(k)
@@ -62,7 +61,6 @@ class WebHandler
 		var body = '{}'
 		try
 			var st = self.driver.get_status_map()
-			try  st["brightness"] = light.get()["bri"]  except ..  end
 			body = json.dump(st)
 		except .. as e, m
 			self.driver.add_log("web_status ERR: " + str(e) + ": " + str(m))
@@ -102,6 +100,8 @@ class WebHandler
 		if webserver.has_arg("ftp")        d.set_ftp(webserver.arg("ftp"))              end
 		if webserver.has_arg("maxhr")      d.set_max_hr(webserver.arg("maxhr"))         end
 		if webserver.has_arg("pace2k")     d.set_pace_2k(webserver.arg("pace2k"))       end
+		if webserver.has_arg("bri")        d.set_brightness(webserver.arg("bri"))       end
+		if webserver.has_arg("ct")         d.set_ct(webserver.arg("ct"))                end
 		if webserver.has_arg("restart")    d.do_restart()                              end
 		if webserver.has_arg("kind") && !webserver.has_arg("mac")
 			d.set_device_kind(int(webserver.arg("kind")))
@@ -185,6 +185,7 @@ class WebHandler
 		# Brightness card
 		webserver.content_send("<div class='c'>")
 		webserver.content_send("<div class='r'><label>Brightness</label><button class='info' onclick='showTip(this,\"bri\")'>ⓘ</button><input id='bri' type='range' min='0' max='100' oninput='briLock=Date.now()+3000;g(\"bri-val\").textContent=this.value+\"%\"' onchange='sbri(this.value)'><span id='bri-val' style='width:3rem;text-align:right;opacity:.7;font-size:.9rem'>--%</span><button class='sm' onclick='ozc()'>Zone Colors</button></div>")
+		webserver.content_send("<div class='r'><label>Color Temp</label><button class='info' onclick='showTip(this,\"ct\")'>ⓘ</button><input id='ct' type='range' min='153' max='500' oninput='ctLock=Date.now()+3000;g(\"ct-val\").textContent=k2(this.value)' onchange='sct(this.value)'><span id='ct-val' style='width:3.5rem;text-align:right;opacity:.7;font-size:.9rem'>--</span></div>")
 		# Zone color editor (inline in brightness card)
 		webserver.content_send("<div class='zc' id='zc' style='display:none'>")
 		webserver.content_send("<div class='r'><strong>Zone Colors</strong></div>")
@@ -206,19 +207,22 @@ class WebHandler
 		webserver.content_send("<p style='text-align:center;margin:.5rem 0'><a href='/app/logs' style='color:#aaa;font-size:.85rem'>Debug logs</a></p>")
 		webserver.content_send("<div id='tip'></div>")
 		webserver.content_send("<script>")
-		webserver.content_send("var dt={},busy=false,zeKind=0,lastSt={},briLock=0;")
+		webserver.content_send("var dt={},busy=false,zeKind=0,lastSt={},briLock=0,ctLock=0;")
 		webserver.content_send("function g(id){return document.getElementById(id)}")
 		webserver.content_send("var TIPS={")
 		webserver.content_send("ftp:'FTP (Functional Threshold Power) is the highest power output you can sustain for ~1 hour.<br><br>It is used to calculate your power training zones.<br><br>Tap <b>Zones</b> to customize the zone thresholds.',")
 		webserver.content_send("maxhr:'Maximum Heart Rate is the highest heart rate you can safely reach during exercise.<br><br>It is used to calculate your heart rate training zones.<br><br>Tap <b>Zones</b> to customize the zone thresholds.',")
 		webserver.content_send("pace:'Your target 2000m rowing pace in seconds (e.g. 420 = 7:00/500m).<br><br>It is used to calculate your pace-based training zones.<br><br>Tap <b>Zones</b> to customize the zone thresholds.',")
-		webserver.content_send("bri:'Controls the brightness of the LED indicator strip.',")
+		webserver.content_send("bri:'Controls the overall brightness of the LED indicator.<br><br>While a device is connected, each zone color is automatically balanced to the same perceived brightness, so changing zones never looks brighter or dimmer.',")
+		webserver.content_send("ct:'Sets the white color temperature of the default light.<br><br>This is only shown when <b>no device is connected</b> &mdash; on boot and after a device disconnects. It has no effect while a device is connected.',")
 		webserver.content_send("dev:'<b>How to connect a new device:</b><br>1. Click </b>Scan</b><br>2. Select your device from the list<br>3. Click </b>Restart & Connect</b><br>The device will reconnect automatically whenever possible.<br><br>To connect a different device, scan again.'};")
 		webserver.content_send("var tipEl=g('tip');")
 		webserver.content_send("function showTip(el,k){tipEl.innerHTML=TIPS[k];tipEl.style.display='block';var r=el.getBoundingClientRect(),tw=tipEl.offsetWidth,th=tipEl.offsetHeight;var x=Math.min(r.left,window.innerWidth-tw-8);var y=r.bottom+6;if(y+th>window.innerHeight)y=r.top-th-6;tipEl.style.left=Math.max(8,x)+'px';tipEl.style.top=y+'px';}")
 		webserver.content_send("document.addEventListener('click',function(e){if(!tipEl.contains(e.target)&&!e.target.classList.contains('info'))tipEl.style.display='none';});")
 		webserver.content_send("function cmd(p){fetch('/app/cmd?'+p).catch(function(){}).then(function(){briLock=0;poll()})}")
-		webserver.content_send("function sbri(v){briLock=Date.now()+3000;fetch('/cm?cmnd=Dimmer+'+v).catch(function(){}).then(function(){briLock=0;poll()})}")
+		webserver.content_send("function sbri(v){briLock=Date.now()+3000;fetch('/app/cmd?bri='+v).catch(function(){}).then(function(){briLock=0;poll()})}")
+		webserver.content_send("function sct(v){ctLock=Date.now()+3000;fetch('/app/cmd?ct='+v).catch(function(){}).then(function(){ctLock=0;poll()})}")
+		webserver.content_send("function k2(m){return Math.round(1000000/m/100)*100+'K'}")
 		webserver.content_send("function ac(el){cmd(el.dataset.p)}")
 		webserver.content_send("function sp(el){cmd(el.dataset.p+'='+el.value)}")
 		webserver.content_send("function sd(s){if(busy||lastSt.connected||lastSt.connecting||lastSt.scan_active)return;var m=s.value;if(m)cmd('mac='+m+'&atype='+(dt[m]||0));}")
@@ -257,7 +261,8 @@ class WebHandler
 		webserver.content_send("if(!hr&&!row&&document.activeElement!==g('ftp'))g('ftp').value=d.ftp;")
 		webserver.content_send("if(hr&&document.activeElement!==g('maxhr'))g('maxhr').value=d.max_hr;")
 		webserver.content_send("if(row&&document.activeElement!==g('pace2k'))g('pace2k').value=d.pace_2k;")
-		webserver.content_send("if(Date.now()>briLock){var bv=Math.round(d.brightness*100/255);g('bri').value=bv;g('bri-val').textContent=bv+'%';}")
+		webserver.content_send("if(Date.now()>briLock){var bv=d.brightness;g('bri').value=bv;g('bri-val').textContent=bv+'%';}")
+		webserver.content_send("if(Date.now()>ctLock){g('ct').value=d.default_ct;g('ct-val').textContent=k2(d.default_ct);}")
 		webserver.content_send("if(d.scan_active&&(!d.devices||!d.devices.length)){var s=g('devs');while(s.firstChild)s.removeChild(s.firstChild);var o0=document.createElement('option');o0.value='';o0.textContent='Scanning…';s.appendChild(o0);}")
 		webserver.content_send("else if(d.devices&&d.devices.length){")
 		webserver.content_send("busy=true;var s=g('devs'),cv=s.value;")

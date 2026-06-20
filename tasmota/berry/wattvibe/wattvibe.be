@@ -24,6 +24,7 @@ class WattVibeDriver
 	var pace_2k
 	var profile_name
 	var logs
+	var settings_dirty   # deferred persist.save() pending (avoid flash writes while BLE active)
 
 	def init()
 		self.state          = "disconnected"
@@ -38,6 +39,7 @@ class WattVibeDriver
 		self.scan_pending        = false
 		self.profile_name   = "ftms-bike"
 		self.logs           = []
+		self.settings_dirty = false
 
 		self.ftp          = int(persist.find("wattvibe_ftp",    300))
 		self.max_hr       = int(persist.find("wattvibe_maxhr",  190))
@@ -48,12 +50,15 @@ class WattVibeDriver
 		self.device_kind  = int(persist.find("wattvibe_kind", 0))
 
 		self.light = LightController()
+		self.light.master_bri = int(persist.find("wattvibe_bri", 100))
+		self.light.default_ct = int(persist.find("wattvibe_ct",  250))
 		self.web   = WebHandler(self)
 		self.web.ensure_handlers()
 		self.apply_saved_thresholds()
 		var cs = persist.find("wattvibe_zcolors", nil)
 		if cs != nil  self.apply_saved_colors(cs)  end
-		self.light.set_color(0, 0)
+		self.light.recompute_lum()
+		self.light.set_default()
 
 		self.add_log("init: driver loaded")
 		tasmota.set_timer(1000, /-> self.start_ble())
@@ -119,13 +124,14 @@ class WattVibeDriver
 	def set_zone_colors(pairs)
 		if size(pairs) != 6  return  end
 		self.light.zone_colors = pairs
+		self.light.recompute_lum()
 		var s = ""
 		for i: 0..5
 			if i > 0  s += ","  end
 			s += str(int(pairs[i][0])) + "," + str(int(pairs[i][1]))
 		end
 		persist.wattvibe_zcolors = s
-		persist.save()
+		self.save_settings()
 		self.add_log("zone colors saved")
 	end
 
@@ -220,6 +226,12 @@ class WattVibeDriver
 	# After a connection failure connect_retry_ms is 10000 to give NimBLE time to clean up.
 	# A 60-second watchdog recovers from the case where BLE.run(3) hangs with no callback.
 	def ensure_connection()
+		# Flush any settings changed while BLE was active, now that the radio is idle.
+		if self.settings_dirty && self.state == "disconnected"
+			self.settings_dirty = false
+			persist.save()
+			self.add_log("settings: flushed deferred save")
+		end
 		if self.state == "auto_disconnected" && self.ble != nil
 			if tasmota.millis() - self.auto_disconnected_at >= self.connect_retry_ms
 				if self.ble.valid_mac(self.trainer_mac)
@@ -308,7 +320,7 @@ class WattVibeDriver
 		if self.scan_pending
 			self.scan_pending = false
 			self.add_log("on_disconnected: starting deferred scan")
-			self.light.set_color(0, 0)
+			self.light.set_default()
 			if self.ble != nil
 				self.ble.scanned       = {}
 				self.ble.scanned_order = []
@@ -319,7 +331,7 @@ class WattVibeDriver
 		end
 		if self.state == "disconnecting"
 			self.add_log("on_disconnected: user-initiated, going to disconnected")
-			self.light.set_color(0, 0)
+			self.light.set_default()
 			if self.ble != nil
 				self.ble.scanned       = {}
 				self.ble.scanned_order = []
@@ -327,7 +339,7 @@ class WattVibeDriver
 			self._set_state("disconnected")
 		elif self.state == "connecting" || self.state == "connected"
 			self.add_log("on_disconnected: unexpected loss in state=" + self.state + ", will auto-retry")
-			self.light.set_color(0, 0)
+			self.light.set_default()
 			if self.ble != nil
 				self.ble.scanned       = {}
 				self.ble.scanned_order = []
@@ -451,6 +463,36 @@ class WattVibeDriver
 	end
 
 	# --- Settings ---
+
+	# Persist settings, deferring the flash write if BLE is active (ESP32-C3 flash/BLE
+	# DMA conflict). The value is already in the persist map; only save() touches flash.
+	def save_settings()
+		if self.ble == nil || self.state == "disconnected"
+			self.settings_dirty = false
+			persist.save()
+		else
+			self.settings_dirty = true
+		end
+	end
+
+	# Master LED brightness 0..100. Applies live; default when no device is connected.
+	def set_brightness(v)
+		self.light.set_brightness(v)
+		persist.wattvibe_bri = self.light.master_bri
+		self.save_settings()
+	end
+
+	# Default white color temperature in mireds (153=cool .. 500=warm).
+	# Only affects the light shown when no device is connected.
+	def set_ct(v)
+		self.light.set_default_ct(v)
+		persist.wattvibe_ct = self.light.default_ct
+		self.save_settings()
+		# Live preview only while showing the default white (no device color active)
+		if !self.light.last_eq
+			self.light.set_default()
+		end
+	end
 
 	def set_ftp(v)
 		var n = int(v)
@@ -598,7 +640,9 @@ class WattVibeDriver
 			"zones_pace":   self.light.pace_thresholds,
 			"zone_hue":     z[0],
 			"zone_sat":     z[1],
-			"zone_colors":  self.light.zone_colors
+			"zone_colors":  self.light.zone_colors,
+			"brightness":   self.light.master_bri,
+			"default_ct":   self.light.default_ct
 		}
 	end
 
@@ -635,6 +679,8 @@ if persist.find("wattvibe_type")       == nil  persist.wattvibe_type       = 0  
 if persist.find("wattvibe_kind")       == nil  persist.wattvibe_kind       = 0    end
 if persist.find("wattvibe_maxhr")      == nil  persist.wattvibe_maxhr      = 190  end
 if persist.find("wattvibe_pace2k")     == nil  persist.wattvibe_pace2k     = 130  end
+if persist.find("wattvibe_bri")        == nil  persist.wattvibe_bri        = 100  end
+if persist.find("wattvibe_ct")         == nil  persist.wattvibe_ct         = 250  end
 
 var wattvibe_driver = WattVibeDriver()
 tasmota.add_driver(wattvibe_driver)
