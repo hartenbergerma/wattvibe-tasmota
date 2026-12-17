@@ -1,0 +1,49 @@
+<!DOCTYPE html><html lang='en'><head><meta charset='utf-8'>
+<!-- WattVibe debug log page: wattvibe_web.be streams this file from the lamp's flash (/app/logs). -->
+<meta name='viewport' content='width=device-width,initial-scale=1'><title>WattVibe Logs</title><style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:16px/1.4 system-ui,sans-serif;background:#111;color:#eee;padding:1rem;max-width:900px;margin:auto}
+h1{text-align:center;padding:.5rem 0 1rem;font-size:1.5rem}
+.r{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap;margin-bottom:.5rem}
+button{background:#1fa3ec;color:#fff;border:none;border-radius:.3rem;padding:.45rem .9rem;font-size:.95rem;cursor:pointer}
+button.gr{background:#555}
+a{color:#aaa}
+.ph{color:#aaa;font-size:.85rem;margin:.4rem 0}
+pre{white-space:pre-wrap;word-break:break-word;background:#1e1e1e;color:#eee;padding:.75rem;border-radius:.35rem;font-size:.8rem;line-height:1.35;max-height:70vh;overflow:auto}
+</style></head><body>
+<h1>WattVibe Debug Logs</h1>
+<div class='r'><button onclick='dl()'>Download</button><button class='gr' onclick='clr()'>Clear</button><a href='/app'>Back</a></div>
+<p class='ph' id='mem'>Free memory: &hellip;</p>
+<p class='ph' id='info'></p>
+<pre id='log'></pre>
+<p class='r' style='margin-top:.75rem'><button class='gr' onclick="location.href='/'">Main Menu</button></p>
+<script src='/app/log.js'></script>
+<script>
+function g(id){return document.getElementById(id)}
+function show(s){
+  var p=g('log'),end=p.scrollHeight-p.scrollTop-p.clientHeight<30;
+  p.textContent=s.lines.join('\n');
+  if(end)p.scrollTop=p.scrollHeight;
+  g('info').textContent=s.lines.length+' lines kept in this browser (up to 3000). The lamp keeps its last 60.';
+}
+function dl(){
+  var s=wvl.load(),a=document.createElement('a'),d=new Date(),p=function(n){return(n<10?'0':'')+n};
+  a.href=URL.createObjectURL(new Blob([s.lines.join('\n')+'\n'],{type:'text/plain'}));
+  a.download='wattvibe-log-'+d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+'.txt';
+  document.body.appendChild(a);a.click();a.remove();
+}
+function clr(){if(confirm('Clear the log in this browser and on the lamp?'))wvl.clear(show)}
+var polling=false;
+function poll(){
+  if(polling)return;polling=true;
+  var c=new AbortController(),t=setTimeout(function(){c.abort()},5000);
+  fetch('/app/status?_='+Date.now(),{signal:c.signal}).then(function(r){clearTimeout(t);if(!r.ok)throw 0;return r.json()}).then(function(d){
+    polling=false;
+    g('mem').textContent='Free memory: '+d.heap_free+' kB now, lowest '+d.heap_min+' kB since the lamp started';
+    wvl.sync(d,show);
+  },function(){clearTimeout(t);polling=false;g('mem').textContent='Lamp not reachable, retrying…'});
+}
+show(wvl.load());
+setInterval(poll,2000);poll();
+</script>
+</body></html>

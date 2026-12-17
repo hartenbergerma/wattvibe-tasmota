@@ -2,9 +2,22 @@ import persist
 import string
 
 class WattVibeDriver
+	# A connect attempt always reports back (success or failure) well within this time: NimBLE's
+	# 30 s connect timeout + 10 s + service discovery. No result means the BLE stack is wedged.
+	static CONNECT_WATCHDOG_MS    = 120000
+	static DISCONNECT_WATCHDOG_MS = 20000
+	# Free heap (kB) below MEM_LOW_KB is logged and triggers a Berry GC; MEM_OK_KB ends the episode.
+	# Below ~10 kB the network stack can no longer buffer packets and the web page stops answering.
+	static MEM_LOW_KB = 16
+	static MEM_OK_KB  = 24
+	static LOG_LINES  = 60   # debug log lines kept in memory (~70 B each)
+
 	var ble
 	var light
 	var web
+	var heap_free        # free heap in kB at the last check (-1 = not measured yet)
+	var heap_min         # lowest free heap in kB since start
+	var mem_low          # true while free heap is below MEM_LOW_KB (until it is back above MEM_OK_KB)
 	var state         # "disconnected" | "connecting" | "connected" | "disconnecting" | "auto_disconnected" | "scanning"
 	var status
 	var current_power
@@ -12,6 +25,10 @@ class WattVibeDriver
 	var current_pace
 	var retry_timer_id
 	var connect_started_ms
+	var disconnect_started_ms
+	var busy_since_ms    # first time the BLE stack refused a connect job (0 = not refusing)
+	var restart_pending
+	var retry_after_disc # closing a link after a failed setup: auto-retry once it is down
 	var auto_disconnected_at
 	var connect_retry_ms
 	var scan_pending
@@ -24,7 +41,15 @@ class WattVibeDriver
 	var pace_2k
 	var profile_name
 	var logs
+	var log_ms         # tasmota.millis() of each line in logs
+	var log_seq        # number of lines logged since start; the last line in logs is number log_seq
 	var settings_dirty   # deferred persist.save() pending (avoid flash writes while BLE active)
+	var preview_active   # cycling through zone colors for evaluation (blocks live light updates)
+	var preview_colors
+	var preview_idx
+	var preview_timer_id
+	var preview_started_ms
+	var preview_gen      # generation counter so stale timer callbacks self-cancel
 
 	def init()
 		self.state          = "disconnected"
@@ -34,12 +59,27 @@ class WattVibeDriver
 		self.current_pace   = 0
 		self.retry_timer_id    = "wv_retry"
 		self.connect_started_ms  = 0
+		self.disconnect_started_ms = 0
+		self.busy_since_ms       = 0
+		self.restart_pending     = false
+		self.retry_after_disc    = false
 		self.auto_disconnected_at = 0
 		self.connect_retry_ms    = 2000
 		self.scan_pending        = false
 		self.profile_name   = "ftms-bike"
 		self.logs           = []
+		self.log_ms         = []
+		self.log_seq        = 0
+		self.heap_free      = -1
+		self.heap_min       = -1
+		self.mem_low        = false
 		self.settings_dirty = false
+		self.preview_active = false
+		self.preview_colors = []
+		self.preview_idx    = 0
+		self.preview_timer_id = "wv_preview"
+		self.preview_started_ms = 0
+		self.preview_gen    = 0
 
 		self.ftp          = int(persist.find("wattvibe_ftp",    300))
 		self.max_hr       = int(persist.find("wattvibe_maxhr",  190))
@@ -151,8 +191,74 @@ class WattVibeDriver
 			self.light.pwr_thresholds = floats
 			persist.wattvibe_zones_pwr = self.fmt_thresholds(floats)
 		end
-		persist.save()
+		self.save_settings()
 		self.add_log("zones kind=" + str(kind) + " saved")
+	end
+
+	# --- Color preview ---
+
+	# Apply the light that should currently be showing (zone color if connected,
+	# otherwise the default white). Used to restore after a preview cycle.
+	def apply_current()
+		if self.state == "connected"
+			var z
+			if self.device_kind == 2
+				z = self.light.zone_for_hr(self.current_hr, self.max_hr)
+			elif self.device_kind == 1
+				z = self.light.zone_for_pace(self.current_pace, self.pace_2k)
+			else
+				z = self.light.zone_for(self.current_power, self.ftp)
+			end
+			self.light.set_color(z[0], z[1])
+		else
+			self.light.set_default()
+		end
+	end
+
+	# Cycle once through a set of (possibly unsaved) zone colors so the user can
+	# evaluate them. Live light updates are blocked via preview_active until done.
+	# A fresh click always restarts cleanly (cancels any in-flight cycle), and a
+	# generation guard + watchdog (every_second) guarantee it can never get stuck.
+	def start_preview(colors)
+		if size(colors) != 6  return  end
+		self.preview_gen += 1                    # invalidate pending step callbacks
+		try  tasmota.remove_timer(self.preview_timer_id)  except ..  end
+		self.preview_colors     = colors
+		self.preview_idx        = 0
+		self.preview_active      = true
+		self.preview_started_ms = tasmota.millis()
+		self.light.set_preview_target(colors)
+		self.add_log("preview: start gen=" + str(self.preview_gen))
+		self._preview_step(self.preview_gen)
+	end
+
+	def _preview_step(gen)
+		# Ignore stale callbacks from a previous (cancelled/restarted) cycle.
+		if gen != self.preview_gen || !self.preview_active  return  end
+		if self.preview_idx >= size(self.preview_colors)
+			self._end_preview()
+			return
+		end
+		try
+			var c = self.preview_colors[self.preview_idx]
+			self.light.set_color(c[0], c[1])
+		except .. as e, m
+			self.add_log("preview: step error " + str(e) + ": " + str(m))
+			self._end_preview()
+			return
+		end
+		self.preview_idx += 1
+		tasmota.set_timer(1000, /-> self._preview_step(gen), self.preview_timer_id)
+	end
+
+	def _end_preview()
+		if !self.preview_active  return  end
+		self.preview_active = false
+		self.preview_gen += 1                    # invalidate any pending callback
+		try  tasmota.remove_timer(self.preview_timer_id)  except ..  end
+		self.light.clear_preview_target()
+		self.add_log("preview: done")
+		self.apply_current()
 	end
 
 	# --- State machine ---
@@ -173,8 +279,9 @@ class WattVibeDriver
 			self.status = "connected (" + self.profile_name + ")"
 		elif s == "disconnecting"
 			self.status = "disconnecting..."
+			self.disconnect_started_ms = tasmota.millis()
 		elif s == "auto_disconnected"
-			self.status = "reconnecting..."
+			self.status = "not connected, retrying..."
 			self.auto_disconnected_at = tasmota.millis()
 		elif s == "scanning"
 			self.status = "scanning..."
@@ -191,7 +298,29 @@ class WattVibeDriver
 		end
 		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type) + " kind=" + str(self.device_kind))
 		self._set_state("connecting")
-		self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind)
+		if self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind)
+			self.busy_since_ms = 0
+			return
+		end
+		# Refused by the BLE stack (an earlier attempt is still in flight): no callback will come.
+		# If it keeps refusing, the stack is wedged and only a restart recovers it.
+		var now = tasmota.millis()
+		if self.busy_since_ms == 0  self.busy_since_ms = now  end
+		if now - self.busy_since_ms >= self.CONNECT_WATCHDOG_MS
+			self.add_log("watchdog: BLE refused connects for " + str((now - self.busy_since_ms) / 1000) + "s, restarting")
+			self.do_restart()
+		end
+		self.on_connect_failed(-1)
+	end
+
+	# Start a BLE disconnect; on_disconnected() follows from the BLE callback. If the stack refuses
+	# the job no callback will come, so finish the transition right away.
+	def _begin_disconnect()
+		self._set_state("disconnecting")
+		if !self.ble.disconnect()
+			self.add_log("disconnect: refused by BLE stack, treating as disconnected")
+			self.on_disconnected()
+		end
 	end
 
 	# --- BLE lifecycle ---
@@ -222,18 +351,47 @@ class WattVibeDriver
 		end
 	end
 
-	# Recurring 2s timer: fires auto-retry connect when in auto_disconnected state.
+	# Recurring 2s supervision timer: auto-retry connect, connection watchdogs, deferred settings save.
 	# After a connection failure connect_retry_ms is 10000 to give NimBLE time to clean up.
-	# A 60-second watchdog recovers from the case where BLE.run(3) hangs with no callback.
 	def ensure_connection()
-		# Flush any settings changed while BLE was active, now that the radio is idle.
-		if self.settings_dirty && self.state == "disconnected"
+		# Re-arm first: if anything below raises, this loop must keep running (otherwise
+		# auto-reconnect, the watchdogs and deferred saves silently stop until a reboot).
+		tasmota.set_timer(2000, /-> self.ensure_connection(), self.retry_timer_id)
+		try
+			self._supervise()
+		except .. as e, m
+			self.add_log("ensure_connection ERROR: " + str(e) + ": " + str(m))
+		end
+	end
+
+	def _check_memory()
+		var m = tasmota.memory()
+		var free = m.find("heap_free", -1)
+		if free < 0  return  end
+		self.heap_free = free
+		if self.heap_min < 0 || free < self.heap_min  self.heap_min = free  end
+		if !self.mem_low && free < self.MEM_LOW_KB
+			self.mem_low = true
+			tasmota.gc()
+			self.add_log("memory low: " + str(free) + " kB free (frag " + str(m.find("frag", 0)) + "%), state=" + self.state)
+		elif self.mem_low && free >= self.MEM_OK_KB
+			self.mem_low = false
+			self.add_log("memory ok again: " + str(free) + " kB free")
+		end
+	end
+
+	def _supervise()
+		self._check_memory()
+		if self.restart_pending  return  end
+		var now = tasmota.millis()
+		# Flush settings changed while a BLE connection was active, now that it is idle.
+		if self.settings_dirty && self._flash_ok()
 			self.settings_dirty = false
 			persist.save()
 			self.add_log("settings: flushed deferred save")
 		end
 		if self.state == "auto_disconnected" && self.ble != nil
-			if tasmota.millis() - self.auto_disconnected_at >= self.connect_retry_ms
+			if now - self.auto_disconnected_at >= self.connect_retry_ms
 				if self.ble.valid_mac(self.trainer_mac)
 					self._do_connect()
 				else
@@ -242,13 +400,18 @@ class WattVibeDriver
 				end
 			end
 		elif self.state == "connecting"
-			if tasmota.millis() - self.connect_started_ms >= 60000
-				self.add_log("ensure_connection: connect watchdog fired (60s), forcing retry")
-				self.connect_retry_ms = 10000
-				self.on_connect_failed(99)
+			# No result at all: the BLE stack is wedged. Issuing another BLE.run(3) now would start a
+			# second connection task racing the first one inside NimBLE, so restart instead.
+			if now - self.connect_started_ms >= self.CONNECT_WATCHDOG_MS
+				self.add_log("watchdog: no connect result after " + str((now - self.connect_started_ms) / 1000) + "s, restarting")
+				self.do_restart()
+			end
+		elif self.state == "disconnecting"
+			if now - self.disconnect_started_ms >= self.DISCONNECT_WATCHDOG_MS
+				self.add_log("watchdog: no disconnect result after " + str((now - self.disconnect_started_ms) / 1000) + "s, restarting")
+				self.do_restart()
 			end
 		end
-		tasmota.set_timer(2000, /-> self.ensure_connection(), self.retry_timer_id)
 	end
 
 	# User-initiated connect: only valid in "disconnected" state
@@ -276,8 +439,7 @@ class WattVibeDriver
 			return
 		end
 		self.add_log("disconnect: user requested")
-		self._set_state("disconnecting")
-		self.ble.disconnect()
+		self._begin_disconnect()
 	end
 
 	# --- BLE callbacks ---
@@ -291,8 +453,7 @@ class WattVibeDriver
 			# Scan was requested while BLE.run(3) was in flight; now that we're fully
 			# connected it is safe to call BLE.run(5) — on_disconnected() starts the scan.
 			self.add_log("on_connected: scan pending, disconnecting")
-			self._set_state("disconnecting")
-			self.ble.disconnect()
+			self._begin_disconnect()
 			return
 		end
 		self.connect_retry_ms = 2000  # reset for any future reconnect after unexpected loss
@@ -314,13 +475,15 @@ class WattVibeDriver
 	end
 
 	def on_disconnected()
+		var retry = self.retry_after_disc
+		self.retry_after_disc = false
 		self.current_power = 0
 		self.current_hr    = 0
 		self.current_pace  = 0
 		if self.scan_pending
 			self.scan_pending = false
 			self.add_log("on_disconnected: starting deferred scan")
-			self.light.set_default()
+			if !self.preview_active  self.light.set_default()  end
 			if self.ble != nil
 				self.ble.scanned       = {}
 				self.ble.scanned_order = []
@@ -329,9 +492,18 @@ class WattVibeDriver
 			self.ble.start_scan()
 			return
 		end
-		if self.state == "disconnecting"
+		if self.state == "disconnecting" && retry
+			self.add_log("on_disconnected: link closed after failed setup, will auto-retry in 10s")
+			if !self.preview_active  self.light.set_default()  end
+			if self.ble != nil
+				self.ble.scanned       = {}
+				self.ble.scanned_order = []
+			end
+			self.connect_retry_ms = 10000
+			self._set_state("auto_disconnected")
+		elif self.state == "disconnecting"
 			self.add_log("on_disconnected: user-initiated, going to disconnected")
-			self.light.set_default()
+			if !self.preview_active  self.light.set_default()  end
 			if self.ble != nil
 				self.ble.scanned       = {}
 				self.ble.scanned_order = []
@@ -339,7 +511,7 @@ class WattVibeDriver
 			self._set_state("disconnected")
 		elif self.state == "connecting" || self.state == "connected"
 			self.add_log("on_disconnected: unexpected loss in state=" + self.state + ", will auto-retry")
-			self.light.set_default()
+			if !self.preview_active  self.light.set_default()  end
 			if self.ble != nil
 				self.ble.scanned       = {}
 				self.ble.scanned_order = []
@@ -353,6 +525,17 @@ class WattVibeDriver
 	def on_connect_failed(error)
 		if self.state != "connecting"
 			self.add_log("on_connect_failed: stray in state=" + self.state + ", ignoring")
+			return
+		end
+		# Errors 3..9 (no service, no characteristic, can not read/notify/write, ...) come with the
+		# link up: only setting up the notification failed, and NimBLE keeps the link open, waiting
+		# for the next job. Close it first. Otherwise every retry reuses it and fails the same way,
+		# and a scan finds nothing (the BLE driver does not scan while a link is up). A deferred scan
+		# starts from on_disconnected().
+		if error >= 3 && error <= 9
+			self.add_log("on_connect_failed: error=" + str(error) + " with the link up, closing it first")
+			self.retry_after_disc = true
+			self._begin_disconnect()
 			return
 		end
 		if self.scan_pending
@@ -369,18 +552,21 @@ class WattVibeDriver
 
 	def on_power(power)
 		self.current_power = power
+		if self.preview_active  return  end
 		var z = self.light.zone_for(power, self.ftp)
 		self.light.set_color(z[0], z[1])
 	end
 
 	def on_hr(hr)
 		self.current_hr = hr
+		if self.preview_active  return  end
 		var z = self.light.zone_for_hr(hr, self.max_hr)
 		self.light.set_color(z[0], z[1])
 	end
 
 	def on_pace(pace)
 		self.current_pace = pace
+		if self.preview_active  return  end
 		var z = self.light.zone_for_pace(pace, self.pace_2k)
 		self.light.set_color(z[0], z[1])
 	end
@@ -411,7 +597,7 @@ class WattVibeDriver
 		self.add_log("scan done: " + str(n) + " named device(s)")
 		self._set_state("disconnected")
 		self.status = "found " + str(n) + " device(s)"
-		persist.save()
+		self.save_settings()
 	end
 
 	# --- Scan / Restart ---
@@ -452,22 +638,32 @@ class WattVibeDriver
 			# "connected" — safe to disconnect now
 			self.add_log("scan: disconnecting before scan")
 			self.scan_pending = true
-			self._set_state("disconnecting")
-			self.ble.disconnect()
+			self._begin_disconnect()
 		end
 	end
 
 	def do_restart()
+		if self.restart_pending  return  end
+		self.restart_pending = true
 		self.add_log("restart: rebooting")
 		tasmota.set_timer(500, /-> tasmota.cmd("Restart 1"))
 	end
 
 	# --- Settings ---
 
-	# Persist settings, deferring the flash write if BLE is active (ESP32-C3 flash/BLE
-	# DMA conflict). The value is already in the persist map; only save() touches flash.
+	# Flash writes are deferred while a BLE connection is being set up, is up, or is being torn
+	# down (ESP32-C3 flash/BLE conflict). In every other state they happen at once, including
+	# auto_disconnected, where a lamp whose saved trainer is switched off spends most of its time;
+	# deferring there meant changes were never written and a power cut lost them. Pending changes
+	# are also written by Tasmota before any restart.
+	def _flash_ok()
+		var s = self.state
+		return self.ble == nil || (s != "connecting" && s != "connected" && s != "disconnecting")
+	end
+
+	# Persist settings (the value is already in the persist map; only save() touches flash).
 	def save_settings()
-		if self.ble == nil || self.state == "disconnected"
+		if self._flash_ok()
 			self.settings_dirty = false
 			persist.save()
 		else
@@ -489,7 +685,7 @@ class WattVibeDriver
 		persist.wattvibe_ct = self.light.default_ct
 		self.save_settings()
 		# Live preview only while showing the default white (no device color active)
-		if !self.light.last_eq
+		if !self.preview_active && !self.light.last_eq
 			self.light.set_default()
 		end
 	end
@@ -500,7 +696,7 @@ class WattVibeDriver
 		if n > 600  n = 600  end
 		self.ftp = n
 		persist.wattvibe_ftp = n
-		persist.save()
+		self.save_settings()
 	end
 
 	def set_max_hr(v)
@@ -509,7 +705,7 @@ class WattVibeDriver
 		if n > 220  n = 220  end
 		self.max_hr = n
 		persist.wattvibe_maxhr = n
-		persist.save()
+		self.save_settings()
 	end
 
 	def set_pace_2k(v)
@@ -518,7 +714,7 @@ class WattVibeDriver
 		if n > 600  n = 600  end
 		self.pace_2k = n
 		persist.wattvibe_pace2k = n
-		persist.save()
+		self.save_settings()
 	end
 
 	# Device kind change: only valid in "disconnected" state
@@ -532,15 +728,16 @@ class WattVibeDriver
 		if n == self.device_kind  return  end
 		self.device_kind = n
 		persist.wattvibe_kind = n
-		persist.save()
+		self.save_settings()
 		self.add_log("kind: " + str(n))
 	end
 
-	def save_trainer_name(name)
+	# defer=true: only update the persist map; the caller saves once afterwards.
+	def save_trainer_name(name, defer)
 		if name == self.trainer_name  return  end
 		self.trainer_name = name
 		persist.wattvibe_name = name
-		persist.save()
+		if !defer  self.save_settings()  end
 		self.add_log("trainer name saved: " + name)
 	end
 
@@ -585,14 +782,14 @@ class WattVibeDriver
 		var new_kind = int(kind)
 		self.add_log("select: " + new_mac + " type=" + str(new_type) + " kind=" + str(new_kind))
 		var new_entry = self.ble.scanned.find(new_mac)
-		if new_entry != nil  self.save_trainer_name(new_entry["name"])  end
+		if new_entry != nil  self.save_trainer_name(new_entry["name"], true)  end
 		self.trainer_mac  = new_mac
 		self.trainer_type = new_type
 		self.device_kind  = new_kind
 		persist.wattvibe_mac  = self.trainer_mac
 		persist.wattvibe_type = self.trainer_type
 		persist.wattvibe_kind = self.device_kind
-		persist.save()
+		self.save_settings()
 		self.status = "device selected"
 		return true
 	end
@@ -631,6 +828,10 @@ class WattVibeDriver
 			"max_hr":       self.max_hr,
 			"pace_2k":      self.pace_2k,
 			"device_kind":  self.device_kind,
+			"heap_free":    self.heap_free,
+			"heap_min":     self.heap_min,
+			"log_seq":      self.log_seq,
+			"up":           tasmota.millis(),
 			"trainer_mac":  self.trainer_mac,
 			"trainer_type": self.trainer_type,
 			"scan_active":  scan_active,
@@ -642,18 +843,31 @@ class WattVibeDriver
 			"zone_sat":     z[1],
 			"zone_colors":  self.light.zone_colors,
 			"brightness":   self.light.master_bri,
-			"default_ct":   self.light.default_ct
+			"default_ct":   self.light.default_ct,
+			"preview_active": self.preview_active
 		}
 	end
 
 	# --- Logging (console + in-memory ring buffer for web UI) ---
 
+	# The lamp keeps the last LOG_LINES lines. An open WattVibe page copies new lines into the
+	# browser (wattvibe_log.js via /app/logtail), where the history is kept across lamp restarts.
 	def add_log(msg)
-		print("[WV +" + str(tasmota.millis()) + "ms] " + msg)
+		var now = tasmota.millis()
+		print("[WV +" + str(now) + "ms] " + msg)
 		self.logs.push(msg)
-		if size(self.logs) > 120
+		self.log_ms.push(now)
+		self.log_seq += 1
+		if size(self.logs) > self.LOG_LINES
 			self.logs.remove(0)
+			self.log_ms.remove(0)
 		end
+	end
+
+	def clear_logs()
+		self.logs = []
+		self.log_ms = []
+		self.add_log("logs: cleared")
 	end
 
 	# --- Tasmota driver interface ---
@@ -668,6 +882,11 @@ class WattVibeDriver
 	def every_second()
 		if self.ble != nil && self.ble.scan_active && tasmota.millis() >= self.ble.scan_end_ms
 			self.ble.stop_scan()
+		end
+		# Watchdog: a preview cycle should finish in ~6s; never let it stay stuck.
+		if self.preview_active && tasmota.millis() - self.preview_started_ms > 12000
+			self.add_log("preview: watchdog timeout, ending")
+			self._end_preview()
 		end
 	end
 end
