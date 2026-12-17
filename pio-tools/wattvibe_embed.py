@@ -1,5 +1,5 @@
 # WattVibe: packs the files listed in custom_files_upload and the settings from
-# tasmota/berry/wattvibe/wattvibe_settings.txt into tasmota/include/wattvibe_files.h.
+# wattvibe/wattvibe_settings.txt into tasmota/include/wattvibe_files.h.
 # With WATTVIBE_EMBED defined (user_config_override.h), xdrv_52_9_berry.ino writes them to the
 # lamp's file system and applies the settings when they differ from the installed version.
 Import("env")
@@ -9,7 +9,7 @@ import os
 proj = env.subst("$PROJECT_DIR")
 names = [l.strip() for l in env.GetProjectOption("custom_files_upload", "").splitlines()]
 names = [n for n in names if n and "://" not in n and "no_files" not in n]
-settings_file = os.path.join(proj, "tasmota", "berry", "wattvibe", "wattvibe_settings.txt")
+settings_file = os.path.join(proj, "wattvibe", "wattvibe_settings.txt")
 header = os.path.join(proj, "tasmota", "include", "wattvibe_files.h")
 
 files = []

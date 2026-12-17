@@ -2,12 +2,12 @@
 
 1. Find the lamp's IP address in the router's device list.
 2. Open `http://<IP>/` (the vendor's Tasmota), Firmware Upgrade → Use file upload, choose the
-   newest `.bin` in `firmwares/`, Start upgrade.
+   newest `.bin`, Start upgrade.
 3. Wait about a minute. The lamp installs the WattVibe files and settings, restarts once more and
    is then at `http://wattvibe/`.
 
 If the upgrade page hangs: close it, power-cycle the lamp once, then run
-`./flash.sh ../../../firmwares/<file>.bin <IP>` in this folder.
+`./flash.sh <file>.bin <IP>` in this folder.
 
 ## Updates
 
@@ -52,17 +52,4 @@ Light colors while starting:
 
 A reset by 7 quick power cycles also clears the WiFi; then connect it as above.
 
-## Ideas
-
-- when HR is connected two modes
-    - HR zone mode (defult, like now)
-    - Target zone mode (select target zone, light hue indicates if you are in the zone: smooth transition from too low (blue) to good (green) to too high (orange, red))
-- when trainer is connected three modes
-    - Watt zone mode (default, like now)
-    - Target watt mode
-
-    - Target cadence mode (if trainer transmits cadence)
-
-- when a device is connected the zone 0 color setting is not applied consistently. Also the bthightness equalization doesnt seem to be applied (lum_for). color changes for zone zero are ignored but color temperature changes affect the color
-
-- check "not all channels on 100%" requirement
+Ideas and known issues: [docs/roadmap.md](../docs/roadmap.md).
