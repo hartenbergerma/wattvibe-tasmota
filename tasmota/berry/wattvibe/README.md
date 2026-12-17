@@ -2,14 +2,14 @@
 
 After each step, wait until the lamp's web page loads again.
 
-1. Flash the firmware over the air (when it changed): open `http://wattvibe/?tasmota`, Firmware
+1. Flash the firmware over the air (when it changed): open `http://wattvibe/tasmota`, Firmware
    Upgrade → Use file upload, choose the newest `.bin` in `firmwares/`, Start upgrade.
 2. Run `./deploy.sh 192.168.178.39` with the lamp's IP address. It uploads all `.be`, `.html` and
    `.js` files in this folder, sets the hostname and settings, and restarts the lamp. Once the lamp
    is set up, run `./deploy.sh` to reach it as `wattvibe`.
 
-`http://wattvibe/` opens the WattVibe page. Tasmota's menu is at `http://wattvibe/?tasmota`
-(or `http://<IP>/?tasmota`).
+`http://wattvibe/` opens the WattVibe page. Tasmota's menu is at `http://wattvibe/tasmota`
+(or `http://<IP>/tasmota`).
 
 When the lamp finds no WiFi at startup (in a new place, or after a reset by 7 quick power cycles),
 it turns red after about 2 minutes and opens a WiFi network named `wattvibe`. Join it, open

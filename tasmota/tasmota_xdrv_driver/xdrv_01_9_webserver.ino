@@ -1461,7 +1461,8 @@ void HandleRoot(void) {
     return;
   }
 
-  // WattVibe: end users land on the WattVibe page. Tasmota's menu opens with /?tasmota and stays
+  // WattVibe: end users land on the WattVibe page. Tasmota's menu opens with /?tasmota=1 (the
+  // WattVibe script forwards /tasmota there; an argument without a value is dropped) and stays
   // reachable from Tasmota's own pages, which come back here with a Tasmota Referer.
   if (!Webserver->hasArg(F("tasmota")) && !WebRefererIsTasmotaPage()) {
     Webserver->sendHeader(F("Location"), F("/app"), true);

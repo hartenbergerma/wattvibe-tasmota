@@ -25,6 +25,8 @@ class WebHandler
 		webserver.on("/app/logs",    / -> self.send_file(self.LOGS_FILE, "text/html"),               webserver.HTTP_GET)
 		webserver.on("/app/log.js",  / -> self.send_file(self.LOGJS_FILE, "application/javascript"), webserver.HTTP_GET)
 		webserver.on("/app/logtail", / -> self.web_logtail(),                                        webserver.HTTP_GET)
+		# Tasmota's menu: / opens the WattVibe page unless it is called with tasmota=1 (xdrv_01_9_webserver.ino)
+		webserver.on("/tasmota",     / -> webserver.redirect("/?tasmota=1"),                         webserver.HTTP_GET)
 		self.handlers_added = true
 	end
 
