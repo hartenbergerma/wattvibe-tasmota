@@ -62,6 +62,7 @@
 
 #include <vector>
 #include "freertos/ringbuf.h"
+#include "freertos/queue.h"
 
 #include <t_bearssl.h>
 
@@ -83,8 +84,65 @@ void MI32parseBTHomePacket(char * _buf, uint32_t length, uint8_t addr[6], int RS
 std::vector<mi_sensor_t> MIBLEsensors;
 RingbufHandle_t BLERingBufferQueue = nullptr;
 
+// WattVibe: connection events for the Berry connection callback (job results and disconnects).
+// They used to be passed in conCtx (error, operation, ...) plus a "triggerBerryConnCB" flag, a
+// single slot shared by the NimBLE host task, the connection task and the main loop:
+// - the main loop cleared the flag only after the Berry callback returned, which erased any event
+//   that arrived while Berry was running (a disconnect during a notification left Berry
+//   "connected" to nothing, a subscribe result during one left it "connecting");
+// - the main loop also wrote each notification into the same fields, over an event that was
+//   just being posted, and Berry calls to BLE.run() overwrote the pending event's operation.
+// The queue keeps every event, in order. Posting to it is safe from any task.
+struct MI32ConnEvent_t {
+  int32_t error;
+  uint16_t returnCharUUID;
+  uint16_t handle;
+  uint8_t operation;
+};
+static QueueHandle_t MI32ConnEventQueue = nullptr;
+
+static void MI32PostConnEvent(int32_t error, uint8_t operation) {
+  if (MI32ConnEventQueue == nullptr || MI32.conCtx == nullptr) return;
+  MI32ConnEvent_t ev;
+  ev.error = error;
+  ev.returnCharUUID = MI32.conCtx->returnCharUUID;
+  ev.handle = MI32.conCtx->handle;
+  ev.operation = operation;
+  xQueueSend(MI32ConnEventQueue, &ev, 0); // 16 slots; the main loop takes one every 50 ms
+}
+
+// WattVibe: drop notifications left over from an earlier connection.
+static void MI32DrainRingBuffer() {
+  if (BLERingBufferQueue == nullptr) return;
+  size_t size;
+  void *item;
+  while ((item = xRingbufferReceive(BLERingBufferQueue, &size, 0)) != nullptr) {
+    vRingbufferReturnItem(BLERingBufferQueue, item);
+  }
+}
+
 static BLEScan* MI32Scan;
 static NimBLEClient* MI32Client;
+
+// WattVibe: BLE radio duty limits. The ESP32-C3 shares one 2.4 GHz radio between WiFi and BLE.
+// NimBLE's defaults (scan window == scan interval) keep the radio on BLE ~100% of the time whenever
+// no connection is up - all day long while a trainer is switched off - which starves WiFi
+// (sluggish web UI, dropped connections, unreachable setup portal).
+#ifndef MI32_SCAN_INTERVAL_MS
+#define MI32_SCAN_INTERVAL_MS       100   // background scan interval (ms)
+#endif
+#ifndef MI32_SCAN_WINDOW_MS
+#define MI32_SCAN_WINDOW_MS         20    // background scan window (ms) -> 20% duty
+#endif
+#ifndef MI32_SCAN_WINDOW_BERRY_MS
+#define MI32_SCAN_WINDOW_BERRY_MS   60    // window while a Berry adv callback is registered (device discovery) -> 60%
+#endif
+#ifndef MI32_CONN_SCAN_INTERVAL
+#define MI32_CONN_SCAN_INTERVAL     160   // scan interval while initiating a connection, 0.625 ms units (100 ms)
+#endif
+#ifndef MI32_CONN_SCAN_WINDOW
+#define MI32_CONN_SCAN_WINDOW       48    // 30 ms -> 30% duty (NimBLE default is 16/16 = 100% for up to 30 s per attempt)
+#endif
 
 /*********************************************************************************************\
  * BLE Callback Classes
@@ -104,7 +162,7 @@ class MI32SensorCallback : public NimBLEClientCallbacks {
     MI32.infoMsg = MI32_DID_DISCONNECT;
     MI32.conCtx->error = reason;
     MI32.conCtx->operation = 5; //set for all disconnects that come from the remote device or connection loss
-    MI32.mode.triggerBerryConnCB = 1;
+    MI32PostConnEvent(reason, 5); // WattVibe: queued, see MI32ConnEventQueue
     //AddLog(LOG_LEVEL_DEBUG,PSTR("disconnected"));
   }
   void onPassKeyEntry(NimBLEConnInfo& connInfo) {
@@ -278,6 +336,7 @@ void MI32notifyCB(NimBLERemoteCharacteristic* pRemoteCharacteristic, uint8_t* pD
     memcpy(item.buffer,pData,length);
     item.header.returnCharUUID = *reinterpret_cast<const uint16_t*>(pRemoteCharacteristic->getUUID().getValue() + 12);
     item.header.handle = pRemoteCharacteristic->getHandle();
+    if (BLERingBufferQueue == nullptr) return; // WattVibe: never hand a null ring buffer to FreeRTOS
     xRingbufferSend(BLERingBufferQueue, (const void*)&item, sizeof(BLERingBufferItem_t) + length , pdMS_TO_TICKS(5));
     MI32.mode.readingDone = 1;
     MI32.infoMsg = MI32_GOT_NOTIFICATION;
@@ -812,6 +871,13 @@ extern "C" {
 
   bool MI32runBerryConnection(uint8_t operation, bool response, int32_t* arg1){
     if(MI32.conCtx != nullptr){
+      // WattVibe: refuse a connection job while a connect attempt is still in flight. Starting a
+      // second MI32ConnectionTask (and rewriting conCtx under the running one) corrupts the NimBLE
+      // client. Checked before conCtx is touched; Berry gets "ble_error" and retries later.
+      if(operation < 200 && MI32.mode.connected == 0 && MI32.mode.willConnect == 1){
+        AddLog(LOG_LEVEL_INFO,PSTR("BLE: connect attempt in progress, op %u rejected"), operation);
+        return false;
+      }
       if(arg1 != nullptr){
         MI32.conCtx->arg1 = *arg1;
         MI32.conCtx->hasArg1 = true;
@@ -828,7 +894,7 @@ extern "C" {
       MI32.conCtx->operation = operation%10;
       AddLog(LOG_LEVEL_DEBUG,PSTR("BLE: Berry connection op: %d, addrType: %d, oneOp: %u, response: %u"),MI32.conCtx->operation, MI32.conCtx->addrType, MI32.conCtx->oneOp, MI32.conCtx->response);
       if(MI32.conCtx->oneOp){
-        MI32StartConnectionTask();
+        return MI32StartConnectionTask();
       }
       else{
         if(MI32.mode.connected){
@@ -839,7 +905,7 @@ extern "C" {
           }
         }
         else{
-          MI32StartConnectionTask(); //first job of many or unexpected disconnect
+          return MI32StartConnectionTask(); //first job of many or unexpected disconnect
         }
       }
       return true;
@@ -849,7 +915,10 @@ extern "C" {
 
   void MI32setBerryConnCB(void* function, uint8_t *buffer){
     if(MI32.conCtx == nullptr){
-      MI32.conCtx = new MI32connectionContextBerry_t;
+      MI32.conCtx = new MI32connectionContextBerry_t{};  // WattVibe: zeroed, like the server context
+    }
+    if(MI32ConnEventQueue == nullptr){
+      MI32ConnEventQueue = xQueueCreate(16, sizeof(MI32ConnEvent_t)); // WattVibe: see MI32PostConnEvent
     }
     MI32.conCtx->buffer = buffer;
     MI32.beConnCB = function;
@@ -1196,6 +1265,13 @@ void MI32StartScanTask(){
     0);               /* Core where the task should run */
 }
 
+// WattVibe: background scans run at a low duty cycle; a Berry discovery scan (adv callback
+// registered) gets a wider window so devices are still found within its few seconds.
+static void MI32ApplyScanDuty(bool discovery){
+  MI32Scan->setInterval(MI32_SCAN_INTERVAL_MS);
+  MI32Scan->setWindow(discovery ? MI32_SCAN_WINDOW_BERRY_MS : MI32_SCAN_WINDOW_MS);
+}
+
 void MI32ScanTask(void *pvParameters){
   if(MI32.mode.didGetConfig){
     vTaskDelay(5000/ portTICK_PERIOD_MS);
@@ -1214,8 +1290,8 @@ void MI32ScanTask(void *pvParameters){
   MI32Scan->setActiveScan(MI32.option.activeScan == 1);
   MI32Scan->setMaxResults(0);
   MI32Scan->setDuplicateFilter(0);
-  // MI32Scan->setInterval(30);
-  // MI32Scan->setWindow(25);
+  bool discoveryScan = (MI32.beAdvCB != nullptr);
+  MI32ApplyScanDuty(discoveryScan);
   MI32Scan->start(0, false); // never stop scanning, will pause automatically while connecting
   MI32.infoMsg = MI32.option.activeScan?MI32_START_SCANNING_ACTIVE:MI32_START_SCANNING_PASSIVE;
 
@@ -1228,10 +1304,14 @@ void MI32ScanTask(void *pvParameters){
       MI32.ScanTask = nullptr;
       break;
     }
-    if(MI32.mode.updateScan == 1){
+    // Polled here (rather than flagged by the Berry side) so no other task writes the shared mode bits.
+    bool wantDiscovery = (MI32.beAdvCB != nullptr);
+    if(MI32.mode.updateScan == 1 || wantDiscovery != discoveryScan){
+      discoveryScan = wantDiscovery;
+      MI32ApplyScanDuty(discoveryScan);
       MI32Scan->setActiveScan(MI32.option.activeScan == 1);
       MI32Scan->start(0, true);
-      MI32.mode.updateScan = 0;
+      if(MI32.mode.updateScan == 1) MI32.mode.updateScan = 0;
       MI32.infoMsg = MI32.option.activeScan?MI32_START_SCANNING_ACTIVE:MI32_START_SCANNING_PASSIVE;
     }
   }
@@ -1250,6 +1330,7 @@ bool MI32ConnectActiveSensor(){ // only use inside a task !!
     if(MI32Client->isConnected() && MI32.mode.connected == 1){ //we only accept a "clean" state without obvious packet losses
       if(MI32.conCtx->operation == 5){ //5 is the disconnect operation
         NimBLEDevice::deleteClient(MI32Client); // disconnect the old
+        MI32Client = nullptr;  // WattVibe: don't keep a pointer to a deleted client
         return false; // request disconnect
       }
       if(MI32Client->getPeerAddress() == _address){
@@ -1269,10 +1350,20 @@ bool MI32ConnectActiveSensor(){ // only use inside a task !!
   }
   if (!MI32Client){
     MI32Client = NimBLEDevice::createClient(_address);
+    if (!MI32Client) {  // WattVibe: nullptr when the client table is full - was dereferenced right below
+      AddLog(LOG_LEVEL_ERROR,PSTR("M32: could not create BLE client"));
+      return false;
+    }
     MI32Client->setClientCallbacks(&MI32SensorCB , false);
   }
+  // WattVibe: keep NimBLE's default connection parameters, but initiate with a duty-cycled scan
+  // instead of 10 ms/10 ms (100%) for up to 30 s per attempt (see MI32_CONN_SCAN_*).
+  MI32Client->setConnectionParams(BLE_GAP_INITIAL_CONN_ITVL_MIN, BLE_GAP_INITIAL_CONN_ITVL_MAX,
+                                  BLE_GAP_INITIAL_CONN_LATENCY, BLE_GAP_INITIAL_SUPERVISION_TIMEOUT,
+                                  MI32_CONN_SCAN_INTERVAL, MI32_CONN_SCAN_WINDOW);
   if (!MI32Client->connect(false)) {
       NimBLEDevice::deleteClient(MI32Client);
+      MI32Client = nullptr;  // WattVibe: deleted - the next attempt must not dereference it
       // AddLog(LOG_LEVEL_ERROR,PSTR("M32: did not connect client"));
       return false;
   }
@@ -1342,17 +1433,23 @@ bool MI32StartConnectionTask(){
     if(MI32.conCtx == nullptr) return false;
     if(MI32.conCtx->buffer == nullptr) return false;
     MI32.mode.willConnect = 1;
-    MI32Scan->stop();
+    if (MI32Scan != nullptr) MI32Scan->stop();  // WattVibe: the scan task may not have created the scanner yet
     MI32suspendScanTask();
     MI32.role = 2;
-    xTaskCreatePinnedToCore(
+    if (xTaskCreatePinnedToCore(
       MI32ConnectionTask,    /* Function to implement the task */
       "MI32ConnectionTask",  /* Name of the task */
       4096,             /* Stack size in words */
       NULL,             /* Task input parameter */
       2,                /* Priority of the task */
       &MI32.ConnTask,   /* Task handle. */
-      0);               /* Core where the task should run */
+      0) != pdPASS) {   /* Core where the task should run */
+      // WattVibe: out of memory. Don't leave willConnect set: it blocks scanning and every later job.
+      AddLog(LOG_LEVEL_ERROR,PSTR("BLE: could not create connection task"));
+      MI32.mode.willConnect = 0;
+      MI32StartTask(MI32_TASK_SCAN);
+      return false;
+    }
     return true;
 }
 
@@ -1361,6 +1458,8 @@ void MI32ConnectionTask(void *pvParameters){
     // NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RANDOM,false); //seems to be important for i.e. xbox controller, hopefully not breaking other things
 #endif //CONFIG_IDF_TARGET_ESP32C3
     MI32.conCtx->error = MI32_CONN_NO_ERROR;
+    // WattVibe: the ring buffer is kept between connections; empty it (unless a server owns it)
+    if (MI32.mode.connected == 0 && MI32.beServerCB == nullptr) MI32DrainRingBuffer();
     if (MI32ConnectActiveSensor()){
       if (BLERingBufferQueue == nullptr){
         BLERingBufferQueue = xRingbufferCreate(2048, RINGBUF_TYPE_NOSPLIT);
@@ -1371,9 +1470,10 @@ void MI32ConnectionTask(void *pvParameters){
         if (timer>1000){
           MI32Client->disconnect();
           NimBLEDevice::deleteClient(MI32Client);
+          MI32Client = nullptr;  // WattVibe: deleted - the next attempt must not dereference it
           MI32.mode.willConnect = 0;
-          MI32.mode.triggerBerryConnCB = 1;
           MI32.conCtx->error = MI32_CONN_NO_CONNECT; // not connected
+          MI32PostConnEvent(MI32.conCtx->error, MI32.conCtx->operation); // WattVibe: error is set first now
           MI32StartTask(MI32_TASK_SCAN);
           vTaskDelay(100/ portTICK_PERIOD_MS);
           vTaskDelete( NULL );
@@ -1403,6 +1503,11 @@ void MI32ConnectionTask(void *pvParameters){
 
         MI32.mode.triggerNextConnJob = 0;
         MI32.mode.readyForNextConnJob = 0;
+        // WattVibe: each job reports its own result. The error used to be reset only when the task
+        // started, so after one failed job every later job on the same link failed with the same
+        // error (e.g. err=6 "can not notify" on every retry of BLE.run(3) until the link dropped).
+        MI32.conCtx->error = MI32_CONN_NO_ERROR;
+        const uint8_t _jobOp = MI32.conCtx->operation; // WattVibe: onDisconnect may overwrite it with 5
         if(MI32.conCtx->operation == 5){
           MI32Client->disconnect();
           break;
@@ -1528,8 +1633,17 @@ void MI32ConnectionTask(void *pvParameters){
         keepConnectionAlive = false;
       }
       else{
+        // WattVibe: report the job under the operation it was started with, and as "did disconnect"
+        // if the link went down meanwhile. Before, a link lost during the subscribe was reported as
+        // op 5, which Berry (correctly) ignores while connecting, so it waited for a result that
+        // never came; a subscribe that succeeded just before the link dropped was reported as
+        // success, leaving Berry "connected" to nothing (the disconnect itself came first).
+        if(MI32.mode.connected == 0) MI32.conCtx->error = MI32_CONN_DID_DISCCONNECT;
+        // Queue the result before flagging the task ready. Notifications are handed to Berry only
+        // while it is ready, and they are copied into conCtx->buffer, which may hold this job's
+        // result until Berry has read it.
+        MI32PostConnEvent(MI32.conCtx->error, _jobOp);
         MI32.mode.readyForNextConnJob = 1;
-        MI32.mode.triggerBerryConnCB = 1;
       }
     }
   }
@@ -1538,11 +1652,12 @@ void MI32ConnectionTask(void *pvParameters){
     MI32.conCtx->error = MI32_CONN_NO_CONNECT; // could not connect (including op:5 in not connected state)
   }
   MI32.mode.connected = 0;
-  MI32.mode.triggerBerryConnCB = 1;
-  if (BLERingBufferQueue != nullptr){
-    vRingbufferDelete(BLERingBufferQueue);
-    BLERingBufferQueue = nullptr;
-  }
+  MI32.mode.readyForNextConnJob = 1; // WattVibe: no job is running any more (op 5 left it at 0)
+  MI32PostConnEvent(MI32.conCtx->error, MI32.conCtx->operation);
+  // WattVibe: the ring buffer is no longer deleted here (it is emptied when the next connection
+  // starts instead). disconnect() only starts closing the link: the NimBLE host task still delivers
+  // notifications until it is down, and MI32notifyCB then wrote into the deleted buffer or passed
+  // a null handle to FreeRTOS. The main loop could also be inside xRingbufferReceive() on it.
   MI32StartTask(MI32_TASK_SCAN);
   vTaskDelete( NULL );
 }
@@ -2251,38 +2366,52 @@ void MI32BLELoop()
   }
 
   // client callback
-  // handle notification queue only if there is no message from read/write or subscribe, which is prioritized
-  if(MI32.mode.connected == 1 && BLERingBufferQueue != nullptr && MI32.mode.triggerBerryConnCB == 0) {
+  // WattVibe: one connection event (job result or disconnect) per pass, taken off the queue before
+  // Berry runs, so an event that arrives meanwhile waits for the next pass instead of being lost.
+  // Events go first; a notification is handed over only when none is waiting and no job is running:
+  // it is copied into conCtx->buffer, where a job leaves its result. Until then it stays in the ring
+  // buffer. A one-shot job (op >= 10) is the exception: it waits for that notification, as before.
+  // Notifications are passed to Berry directly, without going through the conCtx fields.
+  // Both receives are non-blocking: no waiting inside the ring buffer once per pass.
+  MI32ConnEvent_t _ev;
+  if(MI32ConnEventQueue != nullptr && xQueueReceive(MI32ConnEventQueue, &_ev, 0) == pdTRUE){
+    if(MI32.beConnCB != nullptr){
+      void (*func_ptr)(int, int, int, int) = (void (*)(int, int, int, int))MI32.beConnCB;
+      char _message[32];
+      GetTextIndexed(_message, sizeof(_message), _ev.error, kMI32_ConnErrorMsg);
+      AddLog(LOG_LEVEL_DEBUG_MORE,PSTR("M32: BryCbMsg: %s"),_message);
+      func_ptr(_ev.error, _ev.operation, _ev.returnCharUUID, _ev.handle);
+    }
+  }
+  else if(MI32.mode.connected == 1 && (MI32.mode.readyForNextConnJob == 1 || MI32.conCtx->oneOp)
+          && BLERingBufferQueue != nullptr) {
     size_t size;
-    BLERingBufferItem_t *q = (BLERingBufferItem_t *)xRingbufferReceive(BLERingBufferQueue, &size, pdMS_TO_TICKS(1));
+    BLERingBufferItem_t *q = (BLERingBufferItem_t *)xRingbufferReceive(BLERingBufferQueue, &size, 0);
 
     if(q != nullptr){
       if(q->length != 0){
         memcpy(MI32.conCtx->buffer,&q->length,q->length + 1);
       }
-      MI32.conCtx->returnCharUUID = q->returnCharUUID;
-      MI32.conCtx->handle = q->handle;
-      MI32.conCtx->operation = 103;
-      MI32.conCtx->error = 0;
+      else{
+        MI32.conCtx->buffer[0] = 0;
+      }
+      const int _uuid = q->returnCharUUID;
+      const int _handle = q->handle;
       vRingbufferReturnItem(BLERingBufferQueue, (void *)q);
-      MI32.mode.triggerBerryConnCB = 1;
+      if(MI32.beConnCB != nullptr){
+        void (*func_ptr)(int, int, int, int) = (void (*)(int, int, int, int))MI32.beConnCB;
+        func_ptr(0, 103, _uuid, _handle);
+      }
     }
-  }
-  if(MI32.mode.triggerBerryConnCB == 1){
-    if(MI32.beConnCB != nullptr){
-      void (*func_ptr)(int, int, int, int) = (void (*)(int, int, int, int))MI32.beConnCB;
-      char _message[32];
-      GetTextIndexed(_message, sizeof(_message), MI32.conCtx->error, kMI32_ConnErrorMsg);
-      AddLog(LOG_LEVEL_DEBUG_MORE,PSTR("M32: BryCbMsg: %s"),_message);
-      func_ptr(MI32.conCtx->error, MI32.conCtx->operation , MI32.conCtx->returnCharUUID, MI32.conCtx->handle);
-    }
-    MI32.mode.triggerBerryConnCB = 0;
   }
 
   // server callback
-  if(MI32.mode.connected == 0 && BLERingBufferQueue != nullptr){
+  // WattVibe: only with a server callback registered, and non-blocking. The client's ring buffer now
+  // stays allocated, and this used to drain it into conCtx, writing leftover client notifications'
+  // uninitialized type into conCtx->operation.
+  if(MI32.mode.connected == 0 && BLERingBufferQueue != nullptr && MI32.beServerCB != nullptr){
     size_t size;
-    BLERingBufferItem_t *q = (BLERingBufferItem_t *)xRingbufferReceive(BLERingBufferQueue, &size, pdMS_TO_TICKS(1));
+    BLERingBufferItem_t *q = (BLERingBufferItem_t *)xRingbufferReceive(BLERingBufferQueue, &size, 0);
 
     if(q != nullptr){
       if(q->length != 0){
@@ -2955,7 +3084,13 @@ int ExtStopBLE(){
         MI32.mode.deleteScanTask = 1;
         MI32.role = 0;
         AddLog(LOG_LEVEL_INFO,PSTR("M32: stop BLE"));
-        while (MI32.mode.runningScan == 1) delay(5);
+        // WattVibe: the scan task may be vTaskSuspend'ed (connection start, MI32Show) and would never see
+        // deleteScanTask; an unbounded wait here blocks the main loop before every restart / safeboot switch.
+        TaskHandle_t scanTask = MI32.ScanTask;
+        if (scanTask != nullptr && MI32.mode.runningScan == 1) vTaskResume(scanTask);
+        uint32_t start = millis();
+        while (MI32.mode.runningScan == 1 && (millis() - start) < 2000) delay(5);
+        if (MI32.mode.runningScan == 1) AddLog(LOG_LEVEL_INFO,PSTR("M32: scan task did not stop, restarting anyway"));
       }
       return 0;
 }

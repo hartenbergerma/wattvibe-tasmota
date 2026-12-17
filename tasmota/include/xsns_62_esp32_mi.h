@@ -191,40 +191,41 @@ struct {
   TaskHandle_t ServerTask = nullptr;
   MI32connectionContextBerry_t *conCtx = nullptr;
   uint16_t connID;
-  union {
-    struct {
-      uint32_t init:1;
-      uint32_t connected:1;
-      uint32_t autoScan:1;
-      // uint32_t canScan:1;
-      uint32_t runningScan:1;
-      uint32_t updateScan:1;
-      uint32_t deleteScanTask:1;
-      uint32_t IRKinCfg:1;
+  // WattVibe: one byte per flag. These used to be 1-bit fields of a single 32-bit word, written by
+  // the main loop, the NimBLE host task, the connection task and the scan task. Writing a bit field
+  // reads, modifies and writes back the whole word, so a task switch in the middle of one write put
+  // back stale copies of all the other flags (e.g. undid "connected = 0" from a disconnect). A byte
+  // store changes nothing else. The word as a whole ("all") was never used.
+  // triggerBerryConnCB is gone: connection events go through MI32ConnEventQueue.
+  struct {
+    uint8_t init;
+    uint8_t connected;
+    uint8_t autoScan;
+    // uint8_t canScan;
+    uint8_t runningScan;
+    uint8_t updateScan;
+    uint8_t deleteScanTask;
+    uint8_t IRKinCfg;
 
+    uint8_t canConnect;
+    uint8_t willConnect;
+    uint8_t readingDone;
 
-      uint32_t canConnect:1;
-      uint32_t willConnect:1;
-      uint32_t readingDone:1;
+    uint8_t shallTriggerTele;
+    uint8_t triggeredTele;
+    uint8_t shallShowStatusInfo; // react to amount of found sensors via RULES
+    uint8_t didGetConfig;
 
-      uint32_t shallTriggerTele:1;
-      uint32_t triggeredTele:1;
-      uint32_t shallShowStatusInfo:1; // react to amount of found sensors via RULES
-      uint32_t didGetConfig:1;
+    uint8_t triggerBerryAdvCB;
+    uint8_t triggerNextConnJob;
+    uint8_t readyForNextConnJob;
+    uint8_t discoverAttributes;
 
-      uint32_t triggerBerryAdvCB:1;
-      uint32_t triggerBerryConnCB:1;
-      uint32_t triggerNextConnJob:1;
-      uint32_t readyForNextConnJob:1;
-      uint32_t discoverAttributes:1;
-
-      uint32_t triggerNextServerJob:1;
-      uint32_t readyForNextServerJob:1;
-      uint32_t triggerBerryServerCB:1;
-      uint32_t deleteServerTask:1;
-    };
-    uint32_t all = 0;
-  } mode;
+    uint8_t triggerNextServerJob;
+    uint8_t readyForNextServerJob;
+    uint8_t triggerBerryServerCB;
+    uint8_t deleteServerTask;
+  } mode = {};
   struct {
     uint8_t sensor;             // points to to the number 0...255
   } state;
