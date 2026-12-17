@@ -1,6 +1,10 @@
 import string
 
 class BLEHandler
+	# Scan result caps (the heap is small). Fitness devices are still accepted up to MAX_FIT_DEVICES.
+	static MAX_DEVICES     = 24
+	static MAX_FIT_DEVICES = 32
+
 	var driver
 	var cbuf
 	var abuf
@@ -12,11 +16,14 @@ class BLEHandler
 	var adv_cbp
 	var last_notify_ms
 	var disc_retry_cnt
+	var last_err_ms
 
 	def init(driver)
 		import BLE
 		self.driver         = driver
-		self.cbuf           = bytes(-128)
+		# The BLE driver copies each notification here as length byte + data, up to 1 + 253 bytes with
+		# the 256-byte MTU, and does not know the buffer's size: 128 could overflow into the heap.
+		self.cbuf           = bytes(-256)
 		self.abuf           = bytes(-96)
 		self.scanned        = {}
 		self.scanned_order  = []
@@ -24,7 +31,12 @@ class BLEHandler
 		self.scan_end_ms    = 0
 		self.last_notify_ms = 0
 		self.disc_retry_cnt = 0
+		self.last_err_ms    = 0
+		# tasmota.gen_cb() pins the closure (it can never be garbage-collected) and takes one of only
+		# 20 global callback slots, which are never given back. So both callbacks are created exactly
+		# once, here. (Creating one per scan used up a slot each time until scanning failed.)
 		self.conn_cbp = tasmota.gen_cb(/e,o,u,h -> self.conn_cb(e,o,u,h))
+		self.adv_cbp  = tasmota.gen_cb(/svc,manu -> self.adv_cb(svc,manu))
 		BLE.conn_cb(self.conn_cbp, self.cbuf)
 		self._log("init: cbuf=" + str(size(self.cbuf)) + "B abuf=" + str(size(self.abuf)) + "B")
 	end
@@ -33,32 +45,60 @@ class BLEHandler
 		self.driver.add_log("ble: " + msg)
 	end
 
+	# Log a caught exception. rate_limited: at most one entry per 5 s, for errors that can repeat
+	# at notification/advertisement rate (logging every one would itself cause GC pressure).
+	def _log_err(where, e, m, rate_limited)
+		if rate_limited
+			var now = tasmota.millis()
+			if now - self.last_err_ms < 5000  return  end
+			self.last_err_ms = now
+		end
+		self._log("ERROR in " + where + ": " + str(e) + ": " + str(m))
+	end
+
 	def valid_mac(mac)
 		return mac != nil && size(mac) == 12
 	end
 
+	# Returns false if the BLE stack refused the job: BLE.run() raises "ble_error", e.g. while a
+	# previous connect attempt is still in flight. No callback follows in that case.
 	def connect(mac, atype, kind)
 		import BLE
 		self._log("connect: " + str(mac) + " atype=" + str(atype) + " kind=" + str(kind))
-		BLE.set_MAC(bytes(mac), atype)
-		if kind == 2
-			BLE.set_svc("180D", true)
-			BLE.set_chr("2A37")
-		elif kind == 1
-			BLE.set_svc("1826", true)
-			BLE.set_chr("2AD1")
-		else
-			BLE.set_svc("1826", true)
-			BLE.set_chr("2AD2")
+		try
+			BLE.set_MAC(bytes(mac), atype)
+			# false: only this service is discovered, not the trainer's whole GATT table
+			# (NimBLE keeps what it discovers in RAM for as long as the link is up).
+			if kind == 2
+				BLE.set_svc("180D", false)
+				BLE.set_chr("2A37")
+			elif kind == 1
+				BLE.set_svc("1826", false)
+				BLE.set_chr("2AD1")
+			else
+				BLE.set_svc("1826", false)
+				BLE.set_chr("2AD2")
+			end
+			BLE.run(3)
+			return true
+		except .. as e, m
+			self._log("connect: refused (" + str(e) + ": " + str(m) + ")")
+			return false
 		end
-		BLE.run(3)
 	end
 
+	# Returns false if the BLE stack refused the job; no callback follows in that case.
 	def disconnect()
 		import BLE
 		self._log("disconnect: BLE.run(5)")
 		self.disc_retry_cnt = 0
-		BLE.run(5)
+		try
+			BLE.run(5)
+			return true
+		except .. as e, m
+			self._log("disconnect: refused (" + str(e) + ": " + str(m) + ")")
+			return false
+		end
 	end
 
 	def _retry_disc()
@@ -69,10 +109,26 @@ class BLEHandler
 			return
 		end
 		self._log("retry disconnect #" + str(self.disc_retry_cnt))
-		BLE.run(5)
+		try
+			BLE.run(5)
+		except .. as e, m
+			self._log("retry disconnect refused (" + str(e) + ": " + str(m) + "), treating as done")
+			self.disc_retry_cnt = 0
+			self.driver.on_disconnected()
+		end
 	end
 
+	# Entry point for all GATT client events (called from C through conn_cbp). Errors are caught and
+	# written to the WattVibe log; the driver's watchdogs recover from a half-finished transition.
 	def conn_cb(error, op, uuid, handle)
+		try
+			self._conn_cb(error, op, uuid, handle)
+		except .. as e, m
+			self._log_err("conn_cb op=" + str(op), e, m, op == 103)
+		end
+	end
+
+	def _conn_cb(error, op, uuid, handle)
 		# Throttle GATT notifications to 200ms to prevent Berry GC pressure from burst traffic
 		if op == 103 && error == 0
 			var now = tasmota.millis()
@@ -232,17 +288,13 @@ class BLEHandler
 		import BLE
 		self.scanned       = {}
 		self.scanned_order = []
+		# scan_active is set before the BLE calls: every_second() then ends the scan (and the
+		# "scanning" state) after 8 s even if one of the calls below raises.
 		self.scan_active   = true
 		self.scan_end_ms   = tasmota.millis() + 8000
 		self._log("start_scan: registering adv callback, end_ms=" + str(self.scan_end_ms))
 		BLE.serv_cb(nil)
-		# Do NOT call BLE.adv_cb(nil) here: old adv_cbp must stay GC-rooted until after
-		# BLE.adv_cb(new_cbp) atomically replaces the C pointer inside NimBLE.
-		# Calling nil first creates a window where NimBLE has no pointer, then a new one —
-		# if the old nil call silently failed, the old pointer was just overwritten without
-		# the old closure being freed (adv_cbp still holds it). Safe.
-		self.adv_cbp = tasmota.gen_cb(/svc,manu -> self.adv_cb(svc,manu))
-		BLE.adv_cb(self.adv_cbp, self.abuf)
+		BLE.adv_cb(self.adv_cbp, self.abuf)   # adv_cbp is created once, in init()
 	end
 
 	def stop_scan()
@@ -250,27 +302,51 @@ class BLEHandler
 		if !self.scan_active  return  end
 		self._log("stop_scan: found=" + str(size(self.scanned_order)) + " devices")
 		self.scan_active = false
-		# Do NOT null adv_cbp: if BLE.adv_cb(nil) silently fails, NimBLE still holds a C pointer
-		# to the closure. Nulling adv_cbp lets GC free it -> crash on next BLE.run(3).
-		# adv_cbp is overwritten on the next start_scan() after BLE.adv_cb(nil) has already run.
+		# Unregister only: adv_cbp stays allocated and is registered again by the next start_scan().
 		try BLE.adv_cb(nil) except .. end
 		self.driver.on_scan_done()
 	end
 
+	# Called from C (through adv_cbp) for one advertisement at a time, up to ~40x per second.
 	def adv_cb(svc, manu)
+		try
+			self._adv_cb()
+		except .. as e, m
+			self._log_err("adv_cb", e, m, true)
+		end
+	end
+
+	# Merge rank of the device kinds seen in different packets of the same device:
+	# unknown(-1) < unsupported(-2) < bike(0) < rower(1) < heart rate(2)
+	def _kind_rank(k)
+		return k == -1 ? -3 : k
+	end
+
+	def _adv_cb()
 		var plen = self.abuf[8]
 		if plen < 1  return  end
-		var mac   = self.mac_from_adv()
-		var atype = self.abuf[6]
-		var rssi  = self.abuf.geti(7, 1)
-		var name  = self.parse_name(9, plen)
-		if name == ""  name = "Device " + mac  end
+		var mac  = self.abuf[0..5].tohex()   # uppercase hex like before, 2 allocations instead of ~25
+		var rssi = self.abuf.geti(7, 1)
+		var name = self.parse_name(9, plen)
 		var kind = self.parse_kind(9, plen)
-		self.scanned[mac] = {"mac": mac, "name": name, "type": atype, "rssi": rssi, "kind": kind}
-		if self.scanned_order.find(mac) == nil
-			self.scanned_order.push(mac)
-			self.driver.add_log("adv: " + mac + " rssi=" + str(rssi) + " name=" + name + " kind=" + str(kind))
+		var entry = self.scanned.find(mac)
+		if entry != nil
+			# Known device: update in place. Advertisements and scan responses carry different fields,
+			# so a packet without a name or service list must not erase what is already known (that
+			# made devices flicker out of the list, or come back with the wrong kind).
+			entry["rssi"] = rssi
+			if size(name) > size(entry["name"])  entry["name"] = name  end
+			if self._kind_rank(kind) > self._kind_rank(entry["kind"])  entry["kind"] = kind  end
+			return
 		end
+		# The UI only lists named devices. Storing every anonymous advertiser (phones, beacons, rotating
+		# random addresses) costs heap and status JSON for nothing, which adds up in crowded places.
+		if name == ""  return  end
+		var n = size(self.scanned_order)
+		if n >= self.MAX_FIT_DEVICES || (n >= self.MAX_DEVICES && kind < 0)  return  end
+		self.scanned[mac] = {"mac": mac, "name": name, "type": self.abuf[6], "rssi": rssi, "kind": kind}
+		self.scanned_order.push(mac)
+		self.driver.add_log("adv: " + mac + " rssi=" + str(rssi) + " name=" + name + " kind=" + str(kind))
 	end
 
 	# Parse BLE advertisement AD records to detect device kind.
@@ -324,16 +400,6 @@ class BLEHandler
 		end
 		if has_any  return -2  end  # advertises services, but none are supported
 		return -1  # no service UUID info at all
-	end
-
-	def mac_from_adv()
-		var s = ""
-		for i: 0..5
-			var b = self.abuf[i]
-			if b < 16  s += "0"  end
-			s += string.toupper(format("%x", b))
-		end
-		return s
 	end
 
 	def parse_name(start, plen)
