@@ -803,6 +803,43 @@ void HandleBerryConsole(void)
 
 #endif // USE_WEBSERVER
 
+#ifdef WATTVIBE_EMBED
+#include "include/wattvibe_files.h"
+
+// WattVibe: writes the WattVibe files built into this firmware (pio-tools/wattvibe_embed.py) to the
+// file system when the installed version (/wattvibe.ver) differs, then applies the WattVibe
+// settings and restarts. Returns true in that case, so autoexec.be and BLE are not started on
+// this boot. On a write error it returns false and the next start tries again.
+static bool WattVibeInstall(void) {
+  if (ufsp == nullptr) { return false; }
+  char ver[24] = {0};
+  File vf = ufsp->open("/wattvibe.ver", "r");
+  if (vf) { vf.read((uint8_t*)ver, sizeof(ver) - 1); vf.close(); }
+  if (!strcmp(ver, WATTVIBE_FILES_VERSION)) { return false; }
+
+  AddLog(LOG_LEVEL_INFO, PSTR("WV: installing WattVibe files %s (installed: '%s')"), WATTVIBE_FILES_VERSION, ver);
+  for (const WattVibeFile &wf : wattvibe_files) {
+    File f = ufsp->open(wf.name, "w");
+    size_t written = f ? f.write(wf.data, wf.len) : 0;
+    if (f) { f.close(); }
+    if (written != wf.len) {
+      AddLog(LOG_LEVEL_ERROR, PSTR("WV: writing %s failed (%u of %u bytes)"), wf.name, written, wf.len);
+      return false;
+    }
+  }
+  vf = ufsp->open("/wattvibe.ver", "w");
+  if (!vf) {
+    AddLog(LOG_LEVEL_ERROR, PSTR("WV: writing /wattvibe.ver failed"));
+    return false;
+  }
+  vf.print(WATTVIBE_FILES_VERSION);
+  vf.close();
+  AddLog(LOG_LEVEL_INFO, PSTR("WV: files installed, applying settings and restarting"));
+  ExecuteCommand("Backlog " WATTVIBE_SETTINGS "; Restart 1", SRC_IGNORE);
+  return true;
+}
+#endif  // WATTVIBE_EMBED
+
 /*********************************************************************************************\
  * Interface
 \*********************************************************************************************/
@@ -822,6 +859,12 @@ bool Xdrv52(uint32_t function)
       break;
     case FUNC_LOOP:
       if (!berry.autoexec_done) {
+#ifdef WATTVIBE_EMBED
+        if (WattVibeInstall()) {    // files written: the lamp restarts before they are started
+          berry.autoexec_done = true;
+          break;
+        }
+#endif  // WATTVIBE_EMBED
         // we generate a synthetic event `autoexec`
         callBerryEventDispatcher(PSTR("autoexec"), nullptr, 0, nullptr);
 
