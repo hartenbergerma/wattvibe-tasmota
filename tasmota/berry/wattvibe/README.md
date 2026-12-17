@@ -2,20 +2,30 @@
 
 After each step, wait until the lamp's web page loads again.
 
-1. Flash the firmware over the air (when it changed): open `http://wattvibe/tasmota`, Firmware
+1. Flash the firmware over the air (when it changed): open Tasmota's menu (see below), Firmware
    Upgrade → Use file upload, choose the newest `.bin` in `firmwares/`, Start upgrade.
+   If the upgrade page hangs: close it, power-cycle the lamp once, then run
+   `./flash.sh ../../../firmwares/<file>.bin 192.168.178.39`.
 2. Run `./deploy.sh 192.168.178.39` with the lamp's IP address. It uploads all `.be`, `.html` and
    `.js` files in this folder, sets the hostname and settings, and restarts the lamp. Once the lamp
    is set up, run `./deploy.sh` to reach it as `wattvibe`.
 
-`http://wattvibe/` opens the WattVibe page. Tasmota's menu is at `http://wattvibe/tasmota`
-(or `http://<IP>/tasmota`).
+## Pages
+
+- `http://wattvibe/`: the WattVibe page.
+- `http://wattvibe/tasmota`: Tasmota's menu. On a lamp with WattVibe firmware but before the
+  first `deploy.sh`: `http://<IP>/?tasmota=1`. On a lamp with the vendor's Tasmota: `http://<IP>/`.
+- `http://wattvibe/app/logs`: debug logs. While a WattVibe page is open, the browser keeps the
+  log (up to 3000 lines, also across lamp restarts); Download saves it as a text file. Each
+  browser and each address (`wattvibe` or the IP) keeps its own log.
+
+## WiFi
 
 When the lamp finds no WiFi at startup (in a new place, or after a reset by 7 quick power cycles),
 it turns red after about 2 minutes and opens a WiFi network named `wattvibe`. Join it, open
 `http://192.168.4.1`, and enter the home WiFi.
 
-Ideas:
+## Ideas
 
 - when HR is connected two modes
     - HR zone mode (defult, like now)
