@@ -48,16 +48,14 @@ const char HTTP_HEAD_LAST_SCRIPT32[] PROGMEM =
   "function fct(t){"
     "var x=new XMLHttpRequest();"
     "x.open('GET','/u4?u4=fct&api=',true);"
+    "x.timeout=5000;"                               // WattVibe: an answer lost in the restart ends as status 0 (retry) instead of waiting forever
     "x.onreadystatechange=()=>{"
     //   "console.log('x.readyState=%%i x.status=%%i',x.readyState,x.status);"
-      "if(x.readyState==4&&x.status==200){"
-        "var s=x.responseText;"
-        // "console.log('responseText:'+s);"
-        "if(s=='false')setTimeout(()=>{fct(t);},6000);"
-        "if(s=='true')setTimeout(()=>{su(t);},1000);"
-      "}else if(x.readyState==4&&x.status==0){"
-        "setTimeout(()=>{fct(t);},2000);"             // retry in 2 seconds
-      "};"
+      "if(x.readyState!=4)return;"
+      "var s=(x.status==200)?x.responseText:'';"
+      // "console.log('responseText:'+s);"
+      "if(s=='true'||s=='none')setTimeout(()=>{su(t);},1000);"   // in safeboot (or no safeboot partition): upload now
+      "else setTimeout(()=>{fct(t);},(s=='false')?6000:2000);"  // WattVibe: any other answer (error, page, no answer) is retried
     "};"
     "x.send();"
     // "console.log('after send');"

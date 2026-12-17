@@ -3829,6 +3829,24 @@ static void WSReturnSimpleString(const char *msg) {
 
 /*-------------------------------------------------------------------------------------------*/
 
+#include "esp_timer.h"
+#include "esp_rom_sys.h"
+
+// WattVibe: one-shot reset that does not depend on the main loop (runs in the esp_timer task).
+static void WSForcedResetCb(void *) {
+  esp_rom_software_reset_system();
+}
+
+static void WSArmForcedReset(uint32_t ms) {
+  static esp_timer_handle_t timer = nullptr;
+  if (timer == nullptr) {
+    const esp_timer_create_args_t args = { .callback = &WSForcedResetCb, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK, .name = "wv_reset", .skip_unhandled_events = false };
+    if (esp_timer_create(&args, &timer) != ESP_OK) { timer = nullptr; return; }
+  }
+  esp_timer_stop(timer);
+  esp_timer_start_once(timer, (uint64_t)ms * 1000);
+}
+
 void HandleSwitchBootPartition(void) {
   if (!HttpCheckPriviledgedAccess()) { return; }
 
@@ -3854,19 +3872,25 @@ void HandleSwitchBootPartition(void) {
 
   // apply the change in flash and return result
   if (switch_factory || switch_ota) {
-    XsnsXdrvCall(FUNC_ABOUT_TO_RESTART);
-    SettingsSaveAll();
+    // WattVibe: the boot partition is switched first and a timer outside the main loop resets the
+    // chip if the normal restart has not happened within 10 s. The lamp stayed on WiFi with the
+    // main loop hung (no web page, no reset) in the restart steps below.
+    WSArmForcedReset(10000);
     if (switch_factory) {
       EspPrepRestartToSafeBoot();
     } else {
       const esp_partition_t* partition = esp_ota_get_next_update_partition(nullptr);
       esp_ota_set_boot_partition(partition);
     }
+    XsnsXdrvCall(FUNC_ABOUT_TO_RESTART);
+    SettingsSaveAll();
 
     if (api_mode) {
       WSReturnSimpleString("false");
       AddLog(LOG_LEVEL_DEBUG, PSTR(D_LOG_HTTP D_RESTART));
-      EspRestart();
+      // WattVibe: restart about 1 s later instead of at once, so the answer reaches the browser.
+      // restart_flag 1 goes straight to EspRestart() (settings are saved above already).
+      TasmotaGlobal.restart_flag = 1;
     } else {
       WebRestart(4);
     }
