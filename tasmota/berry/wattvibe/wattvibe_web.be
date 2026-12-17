@@ -46,14 +46,7 @@ class WebHandler
 			return
 		end
 		if is_ble_cmd  self.last_cmd_ms = now  end
-		var log_str = ""
-		for k: ["scan","ftp","maxhr","pace2k","bri","ct","mac","atype","kind","zones","zcolors","preview","restart"]
-			if webserver.has_arg(k)
-				if size(log_str) > 0  log_str += ","  end
-				log_str += k + "=" + webserver.arg(k)
-			end
-		end
-		self.driver.add_log("cmd: " + log_str)
+		# No log line here: each setting logs its own change (old -> new) in the driver.
 		self.handle_actions()
 		webserver.content_open(200, "application/json")
 		webserver.content_send("{}")

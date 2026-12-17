@@ -161,8 +161,49 @@ class WattVibeDriver
 		end
 	end
 
+	# --- Readable log lines for settings changes ---
+
+	static KIND_NAMES = ["bike trainer", "rower", "heart rate monitor"]
+	static ZONE_KINDS = ["power zones (% of FTP)", "pace zones (% of 2k pace)", "heart rate zones (% of max heart rate)"]
+
+	def _kind_name(k)
+		return (k >= 0 && k < size(self.KIND_NAMES)) ? self.KIND_NAMES[k] : str(k)
+	end
+
+	def _fmt_pace(sec)
+		return str(sec / 60) + ":" + string.format("%02d", sec % 60)
+	end
+
+	def _fmt_zones(floats)
+		var s = ""
+		for f: floats
+			if size(s) > 0  s += "/"  end
+			s += str(int(f * 100 + 0.5))
+		end
+		return s
+	end
+
+	def _fmt_color(c)
+		if int(c[1]) == 0  return "white"  end
+		return "hue " + str(int(c[0])) + "\u00b0, saturation " + str(int(c[1] * 100 / 255.0 + 0.5)) + " %"
+	end
+
+	# Logs "<what>: <old> → <new><unit>", only if the value changed.
+	def _log_change(what, old, new, unit)
+		if old == new  return  end
+		self.add_log(what + ": " + str(old) + " \u2192 " + str(new) + unit)
+	end
+
 	def set_zone_colors(pairs)
 		if size(pairs) != 6  return  end
+		var old = self.light.zone_colors
+		var changes = ""
+		for i: 0..5
+			if old == nil || int(old[i][0]) != int(pairs[i][0]) || int(old[i][1]) != int(pairs[i][1])
+				if size(changes) > 0  changes += "; "  end
+				changes += self.light.ZONE_NAMES[i] + " " + (old != nil ? self._fmt_color(old[i]) + " \u2192 " : "") + self._fmt_color(pairs[i])
+			end
+		end
 		self.light.zone_colors = pairs
 		self.light.recompute_lum()
 		var s = ""
@@ -172,7 +213,7 @@ class WattVibeDriver
 		end
 		persist.wattvibe_zcolors = s
 		self.save_settings()
-		self.add_log("zone colors saved")
+		if size(changes) > 0  self.add_log("zone colors: " + changes)  end
 	end
 
 	def set_zone_thresholds(kind, int_list)
@@ -181,6 +222,9 @@ class WattVibeDriver
 		for v: int_list
 			floats.push(int(v) * 0.01)
 		end
+		var old = (kind == 2) ? self.light.hr_thresholds : (kind == 1) ? self.light.pace_thresholds : self.light.pwr_thresholds
+		var kname = (kind >= 0 && kind <= 2) ? self.ZONE_KINDS[kind] : "zones kind " + str(kind)
+		self._log_change(kname, old != nil ? self._fmt_zones(old) : "-", self._fmt_zones(floats), "")
 		if kind == 2
 			self.light.hr_thresholds = floats
 			persist.wattvibe_zones_hr = self.fmt_thresholds(floats)
@@ -192,7 +236,6 @@ class WattVibeDriver
 			persist.wattvibe_zones_pwr = self.fmt_thresholds(floats)
 		end
 		self.save_settings()
-		self.add_log("zones kind=" + str(kind) + " saved")
 	end
 
 	# --- Color preview ---
@@ -228,7 +271,7 @@ class WattVibeDriver
 		self.preview_active      = true
 		self.preview_started_ms = tasmota.millis()
 		self.light.set_preview_target(colors)
-		self.add_log("preview: start gen=" + str(self.preview_gen))
+		self.add_log("color preview started")
 		self._preview_step(self.preview_gen)
 	end
 
@@ -673,7 +716,9 @@ class WattVibeDriver
 
 	# Master LED brightness 0..100. Applies live; default when no device is connected.
 	def set_brightness(v)
+		var old = self.light.master_bri
 		self.light.set_brightness(v)
+		self._log_change("brightness", old, self.light.master_bri, " %")
 		persist.wattvibe_bri = self.light.master_bri
 		self.save_settings()
 	end
@@ -681,7 +726,11 @@ class WattVibeDriver
 	# Default white color temperature in mireds (153=cool .. 500=warm).
 	# Only affects the light shown when no device is connected.
 	def set_ct(v)
+		var old = self.light.default_ct
 		self.light.set_default_ct(v)
+		if old != self.light.default_ct
+			self._log_change("white color temperature", int(1000000.0 / old + 0.5), int(1000000.0 / self.light.default_ct + 0.5), " K")
+		end
 		persist.wattvibe_ct = self.light.default_ct
 		self.save_settings()
 		# Live preview only while showing the default white (no device color active)
@@ -694,6 +743,7 @@ class WattVibeDriver
 		var n = int(v)
 		if n < 50   n = 50   end
 		if n > 600  n = 600  end
+		self._log_change("FTP", self.ftp, n, " W")
 		self.ftp = n
 		persist.wattvibe_ftp = n
 		self.save_settings()
@@ -703,6 +753,7 @@ class WattVibeDriver
 		var n = int(v)
 		if n < 100  n = 100  end
 		if n > 220  n = 220  end
+		self._log_change("max heart rate", self.max_hr, n, " bpm")
 		self.max_hr = n
 		persist.wattvibe_maxhr = n
 		self.save_settings()
@@ -712,6 +763,7 @@ class WattVibeDriver
 		var n = int(v)
 		if n < 60   n = 60   end
 		if n > 600  n = 600  end
+		if n != self.pace_2k  self._log_change("2k pace", self._fmt_pace(self.pace_2k), self._fmt_pace(n), " /500 m")  end
 		self.pace_2k = n
 		persist.wattvibe_pace2k = n
 		self.save_settings()
@@ -726,10 +778,10 @@ class WattVibeDriver
 		var n = int(k)
 		if n < 0 || n > 2  return  end
 		if n == self.device_kind  return  end
+		self.add_log("device type: " + self._kind_name(self.device_kind) + " \u2192 " + self._kind_name(n))
 		self.device_kind = n
 		persist.wattvibe_kind = n
 		self.save_settings()
-		self.add_log("kind: " + str(n))
 	end
 
 	# defer=true: only update the persist map; the caller saves once afterwards.

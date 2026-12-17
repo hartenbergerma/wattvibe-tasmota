@@ -44,6 +44,8 @@ function poll(){
   },function(){clearTimeout(t);polling=false;g('mem').textContent='Lamp not reachable, retrying…'});
 }
 show(wvl.load());
+// Lines stored by another WattVibe tab (e.g. the main page) arrive through this event.
+window.addEventListener('storage',function(e){if(e.key==='wattvibe_log')show(wvl.load())});
 setInterval(poll,2000);poll();
 </script>
 </body></html>
