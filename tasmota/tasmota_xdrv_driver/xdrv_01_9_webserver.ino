@@ -812,6 +812,18 @@ bool HttpCheckPriviledgedAccess(bool autorequestauth = true) {
   }
 }
 
+/*-------------------------------------------------------------------------------------------*/
+
+// WattVibe: true if the request comes from one of Tasmota's own pages on this lamp (any page
+// outside /app), e.g. a "Main Menu" button. Typed addresses and the WattVibe pages give false.
+bool WebRefererIsTasmotaPage(void) {
+  String referer = Webserver->header(F("Referer"));    // http://wattvibe/cn? or http://192.168.2.153/?
+  String prefix = String(F("http://")) + Webserver->hostHeader() + "/";
+  if (referer.length() < prefix.length()) { return false; }
+  if (!referer.substring(0, prefix.length()).equalsIgnoreCase(prefix)) { return false; }
+  return !referer.substring(prefix.length()).startsWith(F("app"));
+}
+
 #ifdef USE_CORS
 /*-------------------------------------------------------------------------------------------*/
 
@@ -1446,6 +1458,14 @@ void HandleRoot(void) {
       }
     }
 #endif  // Not FIRMWARE_MINIMAL
+    return;
+  }
+
+  // WattVibe: end users land on the WattVibe page. Tasmota's menu opens with /?tasmota and stays
+  // reachable from Tasmota's own pages, which come back here with a Tasmota Referer.
+  if (!Webserver->hasArg(F("tasmota")) && !WebRefererIsTasmotaPage()) {
+    Webserver->sendHeader(F("Location"), F("/app"), true);
+    Webserver->send(302, "text/plain", "");
     return;
   }
 
