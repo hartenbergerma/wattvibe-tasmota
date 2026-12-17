@@ -256,8 +256,10 @@
 
 #define CONFIG_NIMBLE_CPP_IDF 1
 
+#ifndef USER_TEMPLATE  // WattVibe: keep MODULE USER_MODULE from user_config_override.h
 #undef MODULE
 #define MODULE                 WEMOS             // [Module] Select default module from tasmota_template.h
+#endif
 #undef FALLBACK_MODULE
 #define FALLBACK_MODULE        WEMOS             // [Module2] Select default module on fast reboot where USER_MODULE is user template
 
