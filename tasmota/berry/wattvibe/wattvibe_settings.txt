@@ -1,0 +1,25 @@
+# Tasmota settings for WattVibe, one command per line; lines starting with # are comments.
+# deploy.sh sends them on every deploy. A firmware with the WattVibe files built in
+# (pio-tools/wattvibe_embed.py) sends them once, when it installs its files on the lamp.
+# The firmware has the same values as defaults (user_config_override.h), but a firmware upgrade
+# keeps the lamp's stored settings.
+
+# SaveData 0: by default Tasmota writes its settings to flash about once a second after any change,
+# and the current light color is part of them: that is a flash write on every zone change while a
+# trainer is connected. With SaveData 0, settings are still written on every restart (and
+# WattVibe's own settings live in _persist.json, unaffected).
+SaveData 0
+
+# SetOption65 0: keeps the reset by 7 quick power cycles (under ~10 s each) enabled.
+SetOption65 0
+
+# SetOption3 0: MQTT off.
+SetOption3 0
+
+# WifiConfig 4: on WiFi loss the lamp keeps retrying (as the vendor ships it). autoexec.be opens
+# the setup portal itself when there is no WiFi at boot.
+WifiConfig 4
+
+# Hostname restarts the lamp. The settings are sent in one Backlog that ends with Restart 1: the
+# lamp runs all Backlog commands before it restarts.
+Hostname wattvibe

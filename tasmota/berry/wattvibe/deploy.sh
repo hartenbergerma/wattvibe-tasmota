@@ -2,28 +2,12 @@
 # Usage: deploy.sh [host]   (default: wattvibe)
 # Uploads all .be, .html and .js files in this folder, then applies the WattVibe settings and restarts the lamp.
 HOST="${1:-wattvibe}"
-HOSTNAME="wattvibe"
 CURL="curl -s --connect-timeout 5 --max-time 10"
 DIR="$(cd "$(dirname "$0")" && pwd)"
 
-# The firmware has the same values as defaults (user_config_override.h), but a firmware upgrade
-# keeps the lamp's stored settings, so they are sent on every deploy.
-#
-# SaveData 0: by default Tasmota writes its settings to flash about once a second after any change,
-# and the current light color is part of them: that is a flash write on every zone change while a
-# trainer is connected. With SaveData 0, settings are still written on every restart (and
-# WattVibe's own settings live in _persist.json, unaffected).
-#
-# SetOption65 0: keeps the reset by 7 quick power cycles (under ~10 s each) enabled.
-#
-# SetOption3 0: MQTT off.
-#
-# WifiConfig 4: on WiFi loss the lamp keeps retrying (as the vendor ships it). autoexec.be opens
-# the setup portal itself when there is no WiFi at boot.
-#
-# Hostname restarts the lamp, so the settings go after the uploads, in one Backlog with the
-# restart: the lamp runs all Backlog commands before it restarts.
-SETTINGS="SaveData 0; SetOption65 0; SetOption3 0; WifiConfig 4; Hostname $HOSTNAME"
+# Settings: wattvibe_settings.txt, one command per line, # starts a comment line.
+SETTINGS="$(sed -e '/^[[:space:]]*#/d' -e '/^[[:space:]]*$/d' "$DIR/wattvibe_settings.txt" | paste -sd ';' - | sed 's/;/; /g')"
+HOSTNAME="$(sed -n 's/^Hostname[[:space:]]\{1,\}//p' "$DIR/wattvibe_settings.txt")"
 
 for f in "$DIR"/*.be "$DIR"/*.html "$DIR"/*.js; do
   echo "Uploading $(basename "$f")..."
