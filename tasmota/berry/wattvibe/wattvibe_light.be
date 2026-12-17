@@ -1,4 +1,5 @@
 import light
+import math
 
 class LightController
 	# Six zones, same color scheme for all device types
@@ -7,8 +8,8 @@ class LightController
 		[0,   0  ],   # Recovery:  white (sat=0 → CT mode)
 		[210, 255],   # Endurance: blue
 		[120, 255],   # Tempo:     green
-		[54,  255],   # Threshold: yellow
-		[28,  255],   # VO2 Max:   orange
+		[45,  255],   # Threshold: yellow
+		[18,  255],   # VO2 Max:   orange
 		[0,   255]    # Max:       red
 	]
 
@@ -29,6 +30,7 @@ class LightController
 	var default_ct      # mireds for CT/white mode (shown when no device is connected)
 	var master_bri      # user master brightness 0..100
 	var lum_target      # min relative luminance across zone colors (equalization target)
+	var lum_preview     # temp equalization target while previewing unsaved colors (nil = inactive)
 	var last_hue        # last applied hue   (remembered for re-render on brightness change)
 	var last_sat        # last applied sat; nil = nothing shown yet
 	var last_eq         # whether the current color is equalized (zone) or plain (default white)
@@ -45,6 +47,7 @@ class LightController
 		self.last_hue   = 0
 		self.last_sat   = nil
 		self.last_eq    = false
+		self.lum_preview = nil
 		self.recompute_lum()
 	end
 
@@ -69,7 +72,24 @@ class LightController
 		elif i == 4  r = t    g = p    b = 1.0
 		else         r = 1.0  g = p    b = q
 		end
-		return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+		# 1. Compute standard linear relative luminance (sRGB)
+		var raw_lum = 0.2126 * r + 0.7152 * g + 0.0722 * b
+		
+		# 2. Prevent division by zero for absolute black
+		var channel_sum = r + g + b
+		if channel_sum <= 0.01  return 0.0  end
+		
+		# 3. Apply the max-bound balancing factor. 
+		# By multiplying by (3.0 / channel_sum), we dynamically give more headroom 
+		# to dual-channel colors (Yellow/Orange) so your system doesn't over-dim them.
+		var balanced_lum = raw_lum * (3.0 / channel_sum)
+		
+		# 4. Clamp the value between 0.0 and 1.0 to fit your expected return range
+		if balanced_lum > 1.0  balanced_lum = 1.0  end
+		
+		# 5. Apply Stevens' Power Law (square root) for human brightness perception
+		return math.sqrt(balanced_lum)
 	end
 
 	# Equalization target = luminance of the dimmest zone color at full brightness.
@@ -84,13 +104,31 @@ class LightController
 		self.lum_target = m
 	end
 
+	# While previewing a set of (possibly unsaved) colors, equalize against that set
+	# instead of the saved zone colors, so each preview step looks like the real zone.
+	def set_preview_target(colors)
+		var m = 1.0
+		for c: colors
+			var l = self.lum_for(c[0], c[1])
+			if l < m  m = l  end
+		end
+		if m < 0.01  m = 0.01  end
+		self.lum_preview = m
+	end
+
+	def clear_preview_target()
+		self.lum_preview = nil
+	end
+
 	# Brightness 0..255 for an equalized zone color: master scaled so that this
 	# color's luminance matches the dimmest zone's luminance.
 	def bri_for(hue, sat)
+		var target = self.lum_target
+		if self.lum_preview != nil  target = self.lum_preview  end
 		var base  = self.master_bri * 2.55
 		var l     = self.lum_for(hue, sat)
 		if l < 0.0001  l = 0.0001  end
-		var scale = self.lum_target / l
+		var scale = target / l
 		if scale > 1.0  scale = 1.0  end
 		var b = int(base * scale + 0.5)
 		if b < 0    b = 0    end
