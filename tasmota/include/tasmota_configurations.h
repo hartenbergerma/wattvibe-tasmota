@@ -1139,6 +1139,69 @@
 #endif                                           // USE_MQTT_TLS
 
 /*********************************************************************************************\
+ * WattVibe: drivers and features the lamp does not use, removed to free RAM for WiFi and BLE.
+ * Set by user_config_override.h. Placed last so no configuration block above defines them again.
+\*********************************************************************************************/
+
+#ifdef WATTVIBE_TRIM
+  #undef USE_AC_ZERO_CROSS_DIMMER
+  #undef USE_ADC
+  #undef USE_ARILUX_RF
+  #undef USE_ARMTRONIX_DIMMERS
+  #undef USE_BP1658CJ
+  #undef USE_BP5758D
+  #undef USE_BUZZER
+  #undef USE_COUNTER
+  #undef USE_DEEPSLEEP
+  #undef USE_DEVICE_GROUPS
+  #undef USE_DEVICE_GROUPS_SEND
+  #undef USE_DGR_LIGHT_SEQUENCE
+  #undef USE_DHT
+  #undef USE_DOMOTICZ
+  #undef USE_DS18x20
+  #undef USE_ELECTRIQ_MOODL
+  #undef USE_EMULATION
+  #undef USE_EMULATION_HUE
+  #undef USE_EMULATION_WEMO
+  #undef USE_ENERGY_SENSOR
+  #undef USE_EQ3_ESP32
+  #undef USE_EXS_DIMMER
+  #undef USE_EXTENSION_MANAGER
+  #undef USE_GPIO_VIEWER
+  #undef USE_INFLUXDB
+  #undef USE_IR_REMOTE
+  #undef USE_IR_RECEIVE
+  #undef USE_KNX
+  #undef USE_MY92X1
+  #undef USE_PS_16_DZ
+  #undef USE_PWM_DIMMER
+  #undef USE_PWM_DIMMER_REMOTE
+  #undef USE_RULES
+  #undef SUPPORT_MQTT_EVENT
+  #undef USE_SERIAL_BRIDGE
+  #undef USE_SHELLY_DIMMER
+  #undef USE_SHUTTER
+  #undef USE_SM16716
+  #undef USE_SM2135
+  #undef USE_SM2335
+  #undef USE_SONOFF_D1
+  #undef USE_SONOFF_IFAN
+  #undef USE_SONOFF_L1
+  #undef USE_SONOFF_RF
+  #undef USE_RF_FLASH
+  #undef USE_SONOFF_SC
+  #undef USE_SUNRISE
+  #undef USE_TASMOTA_DISCOVERY
+  #undef USE_TIMERS
+  #undef USE_TIMERS_WEB
+  #undef USE_TUYA_MCU
+  #undef USE_TUYA_TIME
+  #ifndef USE_LIGHT
+    #define USE_LIGHT
+  #endif
+#endif  // WATTVIBE_TRIM
+
+/*********************************************************************************************\
  * Default image
 \*********************************************************************************************/
 

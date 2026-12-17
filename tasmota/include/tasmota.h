@@ -209,6 +209,9 @@ const uint16_t TOPSZ = 151;                 // Max number of characters in topic
   #else
   const uint16_t LOG_BUFFER_SIZE = 4096;      // Max number of characters in logbuffer used by weblog, syslog and mqttlog
   #endif  // PIO_FRAMEWORK_ARDUINO_MMU_CACHE16_IRAM48_SECHEAP_SHARED
+#elif defined(FIRMWARE_BLUETOOTH) && defined(CONFIG_IDF_TARGET_ESP32C3)
+// WattVibe: the ESP32-C3 BLE build needs the RAM for WiFi and BLE. WattVibe keeps its own log.
+const uint16_t LOG_BUFFER_SIZE = 3096;      // Max number of characters in logbuffer used by weblog, syslog and mqttlog
 #else   // Not ESP8266
 const uint16_t LOG_BUFFER_SIZE = 6096;      // Max number of characters in logbuffer used by weblog, syslog and mqttlog
 #endif  // ESP8266
