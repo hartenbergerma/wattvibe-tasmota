@@ -1474,15 +1474,20 @@ void Every250mSeconds(void)
           } else
 #endif  // USE_WEBCLIENT_HTTPS
           if (EspSingleOtaPartition()) {
+            // WattVibe: as in HandleSwitchBootPartition, a timer outside the main loop resets the
+            // chip if the restart has not happened within 10 s, and the boot partition is switched
+            // before the restart steps that hung. The OTA url is in flash already (SettingsSave(1)
+            // at ota_state_flag 2), and safeboot starts the download from the otal flag.
+            EspArmForcedReset(10000);
 //#ifdef CONFIG_IDF_TARGET_ESP32C3
 #ifdef ESP32
             OtaFactoryWrite(true);
 #endif
             RtcSettings.ota_loader = 1;                 // Try safeboot image next
+            EspPrepRestartToSafeBoot();
             XsnsXdrvCall(FUNC_ABOUT_TO_RESTART);
             SettingsSaveAll();
             AddLog(LOG_LEVEL_INFO, PSTR(D_LOG_APPLICATION D_RESTARTING));
-            EspPrepRestartToSafeBoot();
             EspRestart();
           }
 #endif  // FIRMWARE_MINIMAL

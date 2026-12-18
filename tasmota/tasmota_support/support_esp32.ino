@@ -262,6 +262,26 @@ void EspPrepRestartToSafeBoot(void) {
   }
 }
 
+#include "esp_timer.h"
+#include "esp_rom_sys.h"
+
+// WattVibe: one-shot reset that does not depend on the main loop (runs in the esp_timer task).
+// Armed before the switch to safeboot: the lamp stayed on WiFi with the main loop hung (no web
+// page, no reset) in the restart steps that follow the switch.
+static void EspForcedResetCb(void *) {
+  esp_rom_software_reset_system();
+}
+
+void EspArmForcedReset(uint32_t ms) {
+  static esp_timer_handle_t timer = nullptr;
+  if (timer == nullptr) {
+    const esp_timer_create_args_t args = { .callback = &EspForcedResetCb, .arg = nullptr, .dispatch_method = ESP_TIMER_TASK, .name = "wv_reset", .skip_unhandled_events = false };
+    if (esp_timer_create(&args, &timer) != ESP_OK) { timer = nullptr; return; }
+  }
+  esp_timer_stop(timer);
+  esp_timer_start_once(timer, (uint64_t)ms * 1000);
+}
+
 bool EspPrepSwitchPartition(uint32_t state) {
   bool valid = EspSingleOtaPartition();
   if (valid) {
