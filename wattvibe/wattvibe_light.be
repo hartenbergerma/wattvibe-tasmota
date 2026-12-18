@@ -5,7 +5,7 @@ class LightController
 	# Six zones, same color scheme for all device types
 	static ZONE_NAMES         = ["Recovery","Endurance","Tempo","Threshold","VO2 Max","Max"]
 	static DEFAULT_ZONE_COLORS = [
-		[0,   0  ],   # Recovery:  white (sat=0 → CT mode)
+		[0,   0  ],   # Recovery:  white (RGB channels, like every zone color)
 		[210, 255],   # Endurance: blue
 		[120, 255],   # Tempo:     green
 		[45,  255],   # Threshold: yellow
@@ -147,11 +147,13 @@ class LightController
 		else
 			bri = int(self.master_bri * 2.55 + 0.5)
 		end
-		if sat == 0
-			# Use CT mode to engage the white LED channel instead of RGB mixing
-			light.set({"power": true, "ct": self.default_ct, "bri": bri})
-		else
+		if eq
+			# Zone colors, white included, from the RGB channels: the color chosen for the zone,
+			# and the luminance model of lum_for (white = R, G and B at full) applies.
 			light.set({"power": true, "hue": hue, "sat": sat, "bri": bri})
+		else
+			# Default light: the white LEDs at the chosen color temperature
+			light.set({"power": true, "ct": self.default_ct, "bri": bri})
 		end
 		self.last_power = true
 	end

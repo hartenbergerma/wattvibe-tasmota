@@ -94,8 +94,8 @@ The lamp keeps the last 60 log lines. The WattVibe pages copy new lines into the
 - **Equal perceived brightness**: each zone color is dimmed to the perceived luminance of the
   dimmest zone color, so changing zones does not look brighter or dimmer. The master brightness
   scales all of them.
-- **White**: saturation 0 uses the lamp's white LEDs at the chosen color temperature. With no
-  device connected, the lamp shows this white at the master brightness.
+- **White**: zone colors, white included, come from the RGB LEDs. The white LEDs, at the chosen
+  color temperature and the master brightness, light the lamp while no device is connected.
 - **Preview**: steps once through a set of (unsaved) colors, equalized against that set.
 
 ## `WebHandler` (`wattvibe_web.be`)
