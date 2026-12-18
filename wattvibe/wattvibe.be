@@ -216,6 +216,8 @@ class WattVibeDriver
 		persist.wattvibe_zcolors = s
 		self.save_settings()
 		if size(changes) > 0  self.add_log("zone colors: " + changes)  end
+		# Show the new color of the current zone now, not only with the device's next reading
+		if self.state == "connected" && !self.preview_active  self.apply_current()  end
 	end
 
 	def set_zone_thresholds(kind, int_list)

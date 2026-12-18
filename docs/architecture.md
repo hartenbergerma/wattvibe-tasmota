@@ -97,6 +97,7 @@ The lamp keeps the last 60 log lines. The WattVibe pages copy new lines into the
   scales all of them.
 - **White**: zone colors, white included, come from the RGB LEDs. The white LEDs, at the chosen
   color temperature and the master brightness, light the lamp while no device is connected.
+- **Saving zone colors** shows the current zone's new color at once.
 - **Preview**: steps once through a set of (unsaved) colors, equalized against that set.
 
 ## `WebHandler` (`wattvibe_web.be`)
