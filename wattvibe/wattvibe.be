@@ -14,6 +14,18 @@ class WattVibeDriver
 	static MEM_OK_KB  = 24
 	static LOG_LINES  = 60   # debug log lines kept in memory (~70 B each)
 
+	# Numeric settings: [default, lowest, highest], stored as persist "wattvibe_<key>"; the key is
+	# also the /app/cmd parameter. The page gets the limits from /app/defaults.
+	static NUM_SETTINGS = {
+		"ftp":    [300,  50, 600],   # W
+		"maxhr":  [190, 100, 220],   # bpm
+		"pace2k": [130,  60, 600],   # rower: 500 m split at 2k race pace, seconds
+		"bri":    [100,   0, 100],   # master brightness, %
+		"ct":     [250, 153, 500]    # default white, mireds (153 = cool .. 500 = warm)
+	}
+	# Stored zone thresholds per device kind (0 = bike, 1 = rower, 2 = heart rate)
+	static ZONE_KEYS = ["wattvibe_zones_pwr", "wattvibe_zones_pace", "wattvibe_zones_hr"]
+
 	var ble
 	var light
 	var web
@@ -41,7 +53,6 @@ class WattVibeDriver
 	var ftp
 	var max_hr
 	var pace_2k
-	var profile_name
 	var logs
 	var log_ms         # tasmota.millis() of each line in logs
 	var log_seq        # number of lines logged since start; the last line in logs is number log_seq
@@ -68,7 +79,6 @@ class WattVibeDriver
 		self.auto_disconnected_at = 0
 		self.connect_retry_ms    = 2000
 		self.scan_pending        = false
-		self.profile_name   = "ftms-bike"
 		self.logs           = []
 		self.log_ms         = []
 		self.log_seq        = 0
@@ -83,17 +93,16 @@ class WattVibeDriver
 		self.preview_started_ms = 0
 		self.preview_gen    = 0
 
-		self.ftp          = int(persist.find("wattvibe_ftp",    300))
-		self.max_hr       = int(persist.find("wattvibe_maxhr",  190))
-		self.pace_2k      = int(persist.find("wattvibe_pace2k", 130))
+		self.ftp          = self._stored_num("ftp")
+		self.max_hr       = self._stored_num("maxhr")
+		self.pace_2k      = self._stored_num("pace2k")
 		self.trainer_mac  = persist.find("wattvibe_mac",  "")
 		self.trainer_name = persist.find("wattvibe_name", "")
 		self.trainer_type = int(persist.find("wattvibe_type", 0))
 		self.device_kind  = int(persist.find("wattvibe_kind", 0))
+		if self.device_kind < 0 || self.device_kind > 2  self.device_kind = 0  end
 
-		self.light = LightController()
-		self.light.master_bri = int(persist.find("wattvibe_bri", 100))
-		self.light.default_ct = int(persist.find("wattvibe_ct",  250))
+		self.light = LightController(self._stored_num("bri"), self._stored_num("ct"))
 		self.web   = WebHandler(self)
 		self.web.ensure_handlers()
 		self.apply_saved_thresholds()
@@ -106,17 +115,41 @@ class WattVibeDriver
 		tasmota.set_timer(1000, /-> self.start_ble())
 	end
 
-	# --- Zone threshold helpers ---
+	# --- Numeric settings (NUM_SETTINGS) ---
 
-	def fmt_thresholds(t_list)
+	# v as an integer within the limits of setting `key`
+	def _num(key, v)
+		var s = self.NUM_SETTINGS[key]
+		var n = int(v)
+		if n < s[1]  n = s[1]  end
+		if n > s[2]  n = s[2]  end
+		return n
+	end
+
+	def _stored_num(key)
+		return self._num(key, persist.find("wattvibe_" + key, self.NUM_SETTINGS[key][0]))
+	end
+
+	def _store_num(key, n)
+		persist.setmember("wattvibe_" + key, n)
+		self.save_settings()
+	end
+
+	# --- Zone thresholds and colors as text ---
+	# Thresholds: "t1,t2,t3,t4,t5", integer percent (stored, and /app/cmd zones=<kind>:<list>).
+	# Colors: "h0,s0,h1,s1,...,h5,s5" (stored, and /app/cmd zcolors= / preview=).
+
+	# sep: "," for storage, "/" for log lines
+	def fmt_thresholds(t_list, sep)
 		var s = ""
-		for i: 0..4
-			if i > 0  s += ","  end
-			s += str(int(t_list[i] * 100 + 0.5))
+		for f: t_list
+			if size(s) > 0  s += sep  end
+			s += str(int(f * 100 + 0.5))
 		end
 		return s
 	end
 
+	# Five ratios from "t1,...,t5", or nil
 	def thresholds_from_str(s)
 		try
 			var parts = string.split(s, ",")
@@ -131,36 +164,41 @@ class WattVibeDriver
 		end
 	end
 
-	def apply_saved_thresholds()
-		var s
-		s = persist.find("wattvibe_zones_pwr", nil)
-		if s != nil
-			var t = self.thresholds_from_str(s)
-			if t != nil  self.light.pwr_thresholds = t  end
-		end
-		s = persist.find("wattvibe_zones_hr", nil)
-		if s != nil
-			var t = self.thresholds_from_str(s)
-			if t != nil  self.light.hr_thresholds = t  end
-		end
-		s = persist.find("wattvibe_zones_pace", nil)
-		if s != nil
-			var t = self.thresholds_from_str(s)
-			if t != nil  self.light.pace_thresholds = t  end
-		end
-	end
-
-	def apply_saved_colors(s)
+	# Six [hue, sat] pairs from "h0,s0,...,h5,s5", or nil
+	def colors_from_str(s)
 		try
 			var parts = string.split(s, ",")
-			if size(parts) != 12  return  end
+			if size(parts) != 12  return nil  end
 			var colors = []
 			for i: 0..5
 				colors.push([int(parts[i*2]), int(parts[i*2+1])])
 			end
-			self.light.zone_colors = colors
+			return colors
 		except ..
+			return nil
 		end
+	end
+
+	def colors_to_str(colors)
+		var s = ""
+		for c: colors
+			if size(s) > 0  s += ","  end
+			s += str(int(c[0])) + "," + str(int(c[1]))
+		end
+		return s
+	end
+
+	def apply_saved_thresholds()
+		for k: 0..2
+			var s = persist.find(self.ZONE_KEYS[k], nil)
+			var t = (s != nil) ? self.thresholds_from_str(s) : nil
+			if t != nil  self.light.thresholds[k] = t  end
+		end
+	end
+
+	def apply_saved_colors(s)
+		var c = self.colors_from_str(s)
+		if c != nil  self.light.zone_colors = c  end
 	end
 
 	# --- Readable log lines for settings changes ---
@@ -174,15 +212,6 @@ class WattVibeDriver
 
 	def _fmt_pace(sec)
 		return str(sec / 60) + ":" + string.format("%02d", sec % 60)
-	end
-
-	def _fmt_zones(floats)
-		var s = ""
-		for f: floats
-			if size(s) > 0  s += "/"  end
-			s += str(int(f * 100 + 0.5))
-		end
-		return s
 	end
 
 	def _fmt_color(c)
@@ -199,63 +228,54 @@ class WattVibeDriver
 	def set_zone_colors(pairs)
 		if size(pairs) != 6  return  end
 		var old = self.light.zone_colors
+		var names = self.light.ZONE_NAMES[self.device_kind]
 		var changes = ""
 		for i: 0..5
 			if old == nil || int(old[i][0]) != int(pairs[i][0]) || int(old[i][1]) != int(pairs[i][1])
 				if size(changes) > 0  changes += "; "  end
-				changes += self.light.ZONE_NAMES[i] + " " + (old != nil ? self._fmt_color(old[i]) + " \u2192 " : "") + self._fmt_color(pairs[i])
+				changes += names[i] + " " + (old != nil ? self._fmt_color(old[i]) + " \u2192 " : "") + self._fmt_color(pairs[i])
 			end
 		end
 		self.light.zone_colors = pairs
 		self.light.recompute_lum()
-		var s = ""
-		for i: 0..5
-			if i > 0  s += ","  end
-			s += str(int(pairs[i][0])) + "," + str(int(pairs[i][1]))
-		end
-		persist.wattvibe_zcolors = s
+		persist.wattvibe_zcolors = self.colors_to_str(pairs)
 		self.save_settings()
 		if size(changes) > 0  self.add_log("zone colors: " + changes)  end
 		# Show the new color of the current zone now, not only with the device's next reading
 		if self.state == "connected" && !self.preview_active  self.apply_current()  end
 	end
 
-	def set_zone_thresholds(kind, int_list)
-		if size(int_list) != 5  return  end
-		var floats = []
-		for v: int_list
-			floats.push(int(v) * 0.01)
-		end
-		var old = (kind == 2) ? self.light.hr_thresholds : (kind == 1) ? self.light.pace_thresholds : self.light.pwr_thresholds
-		var kname = (kind >= 0 && kind <= 2) ? self.ZONE_KINDS[kind] : "zones kind " + str(kind)
-		self._log_change(kname, old != nil ? self._fmt_zones(old) : "-", self._fmt_zones(floats), "")
-		if kind == 2
-			self.light.hr_thresholds = floats
-			persist.wattvibe_zones_hr = self.fmt_thresholds(floats)
-		elif kind == 1
-			self.light.pace_thresholds = floats
-			persist.wattvibe_zones_pace = self.fmt_thresholds(floats)
-		else
-			self.light.pwr_thresholds = floats
-			persist.wattvibe_zones_pwr = self.fmt_thresholds(floats)
-		end
+	# t: five ratios (thresholds_from_str) for device kind 0..2
+	def set_zone_thresholds(kind, t)
+		if kind < 0 || kind > 2 || size(t) != 5  return  end
+		self._log_change(self.ZONE_KINDS[kind], self.fmt_thresholds(self.light.thresholds[kind], "/"), self.fmt_thresholds(t, "/"), "")
+		self.light.thresholds[kind] = t
+		persist.setmember(self.ZONE_KEYS[kind], self.fmt_thresholds(t, ","))
 		self.save_settings()
 	end
 
 	# --- Color preview ---
 
+	# Zone color [hue, sat] of the current reading of the selected device kind
+	def current_zone()
+		var k = self.device_kind
+		if k == 2  return self.light.zone_for(k, self.current_hr, self.max_hr)  end
+		if k == 1  return self.light.zone_for(k, self.current_pace, self.pace_2k)  end
+		return self.light.zone_for(0, self.current_power, self.ftp)
+	end
+
+	# Show the current zone color, unless a preview is running
+	def _show_zone()
+		if self.preview_active  return  end
+		var z = self.current_zone()
+		self.light.set_color(z[0], z[1])
+	end
+
 	# Apply the light that should currently be showing (zone color if connected,
 	# otherwise the default white). Used to restore after a preview cycle.
 	def apply_current()
 		if self.state == "connected"
-			var z
-			if self.device_kind == 2
-				z = self.light.zone_for_hr(self.current_hr, self.max_hr)
-			elif self.device_kind == 1
-				z = self.light.zone_for_pace(self.current_pace, self.pace_2k)
-			else
-				z = self.light.zone_for(self.current_power, self.ftp)
-			end
+			var z = self.current_zone()
 			self.light.set_color(z[0], z[1])
 		else
 			self.light.set_default()
@@ -323,7 +343,7 @@ class WattVibeDriver
 			self.status = "connecting..."
 			self.connect_started_ms = tasmota.millis()
 		elif s == "connected"
-			self.status = "connected (" + self.profile_name + ")"
+			self.status = "connected (" + self._kind_name(self.device_kind) + ")"
 		elif s == "disconnecting"
 			self.status = "disconnecting..."
 			self.disconnect_started_ms = tasmota.millis()
@@ -336,13 +356,6 @@ class WattVibeDriver
 	end
 
 	def _do_connect()
-		if self.device_kind == 2
-			self.profile_name = "heart rate"
-		elif self.device_kind == 1
-			self.profile_name = "rower"
-		else
-			self.profile_name = "bike trainer"
-		end
 		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type) + " kind=" + str(self.device_kind))
 		self._set_state("connecting")
 		if self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind)
@@ -509,7 +522,7 @@ class WattVibeDriver
 		# Trim scanned list to just the connected device for a clean UI
 		if self.ble != nil
 			var entry = self.ble.scanned.find(self.trainer_mac)
-			if entry == nil && size(self.trainer_mac) == 12
+			if entry == nil && self.ble.valid_mac(self.trainer_mac)
 				entry = {"mac": self.trainer_mac, "name": self.trainer_name, "type": self.trainer_type, "rssi": 0, "kind": self.device_kind}
 			end
 			self.ble.scanned       = {}
@@ -518,6 +531,15 @@ class WattVibeDriver
 				self.ble.scanned[self.trainer_mac] = entry
 				self.ble.scanned_order.push(self.trainer_mac)
 			end
+		end
+	end
+
+	# The link is down: default white (unless a preview runs), and the scan list emptied
+	def _link_down()
+		if !self.preview_active  self.light.set_default()  end
+		if self.ble != nil
+			self.ble.scanned       = {}
+			self.ble.scanned_order = []
 		end
 	end
 
@@ -530,39 +552,23 @@ class WattVibeDriver
 		if self.scan_pending
 			self.scan_pending = false
 			self.add_log("on_disconnected: starting deferred scan")
-			if !self.preview_active  self.light.set_default()  end
-			if self.ble != nil
-				self.ble.scanned       = {}
-				self.ble.scanned_order = []
-			end
+			self._link_down()
 			self._set_state("scanning")
 			self.ble.start_scan()
 			return
 		end
 		if self.state == "disconnecting" && retry
 			self.add_log("on_disconnected: link closed after failed setup, will auto-retry in 10s")
-			if !self.preview_active  self.light.set_default()  end
-			if self.ble != nil
-				self.ble.scanned       = {}
-				self.ble.scanned_order = []
-			end
+			self._link_down()
 			self.connect_retry_ms = 10000
 			self._set_state("auto_disconnected")
 		elif self.state == "disconnecting"
 			self.add_log("on_disconnected: user-initiated, going to disconnected")
-			if !self.preview_active  self.light.set_default()  end
-			if self.ble != nil
-				self.ble.scanned       = {}
-				self.ble.scanned_order = []
-			end
+			self._link_down()
 			self._set_state("disconnected")
 		elif self.state == "connecting" || self.state == "connected"
 			self.add_log("on_disconnected: unexpected loss in state=" + self.state + ", will auto-retry")
-			if !self.preview_active  self.light.set_default()  end
-			if self.ble != nil
-				self.ble.scanned       = {}
-				self.ble.scanned_order = []
-			end
+			self._link_down()
 			self._set_state("auto_disconnected")
 		else
 			self.add_log("on_disconnected: stray in state=" + self.state + ", ignoring")
@@ -597,25 +603,20 @@ class WattVibeDriver
 		self._set_state("auto_disconnected")
 	end
 
+	# Readings, by device kind (BLEHandler.handle_notify)
 	def on_power(power)
 		self.current_power = power
-		if self.preview_active  return  end
-		var z = self.light.zone_for(power, self.ftp)
-		self.light.set_color(z[0], z[1])
+		self._show_zone()
 	end
 
 	def on_hr(hr)
 		self.current_hr = hr
-		if self.preview_active  return  end
-		var z = self.light.zone_for_hr(hr, self.max_hr)
-		self.light.set_color(z[0], z[1])
+		self._show_zone()
 	end
 
 	def on_pace(pace)
 		self.current_pace = pace
-		if self.preview_active  return  end
-		var z = self.light.zone_for_pace(pace, self.pace_2k)
-		self.light.set_color(z[0], z[1])
+		self._show_zone()
 	end
 
 	def on_scan_done()
@@ -623,24 +624,14 @@ class WattVibeDriver
 			self.add_log("on_scan_done: unexpected in state=" + self.state + ", ignoring")
 			return
 		end
-		if self.ble != nil && size(self.trainer_mac) == 12
+		if self.ble != nil && self.ble.valid_mac(self.trainer_mac)
 			var dev = self.ble.scanned.find(self.trainer_mac)
 			if dev != nil && size(dev["name"]) > 0
 				self.save_trainer_name(dev["name"])
 			end
 		end
-		var n = 0
-		if self.ble != nil
-			for mac: self.ble.scanned_order
-				var entry = self.ble.scanned.find(mac)
-				if entry != nil
-					var name = entry["name"]
-					if size(name) < 7 || name[0..6] != "Device "
-						n += 1
-					end
-				end
-			end
-		end
+		# The scan list holds named devices only (BLEHandler._adv_cb)
+		var n = (self.ble != nil) ? size(self.ble.scanned_order) : 0
 		self.add_log("scan done: " + str(n) + " named device(s)")
 		self._set_state("disconnected")
 		self.status = "found " + str(n) + " device(s)"
@@ -677,7 +668,7 @@ class WattVibeDriver
 			self.scan_pending = true
 		elif self.state == "connecting"
 			# BLE.run(3) is in flight — issuing BLE.run(5) concurrently corrupts NimBLE.
-			# Keep state as "connecting" so the 60s watchdog still applies; the pending
+			# Keep state as "connecting" so the connect watchdog still applies; the pending
 			# flag is picked up by on_connected / on_connect_failed / on_disconnected.
 			self.add_log("scan: deferred, awaiting connect result")
 			self.scan_pending = true
@@ -718,25 +709,25 @@ class WattVibeDriver
 		end
 	end
 
-	# Master LED brightness 0..100. Applies live; default when no device is connected.
+	# Master LED brightness (NUM_SETTINGS "bri"). Applies live; default when no device is connected.
 	def set_brightness(v)
 		var old = self.light.master_bri
-		self.light.set_brightness(v)
-		self._log_change("brightness", old, self.light.master_bri, " %")
-		persist.wattvibe_bri = self.light.master_bri
-		self.save_settings()
+		var n = self._num("bri", v)
+		self.light.set_brightness(n)
+		self._log_change("brightness", old, n, " %")
+		self._store_num("bri", n)
 	end
 
-	# Default white color temperature in mireds (153=cool .. 500=warm).
+	# Default white color temperature in mireds (NUM_SETTINGS "ct").
 	# Only affects the light shown when no device is connected.
 	def set_ct(v)
 		var old = self.light.default_ct
-		self.light.set_default_ct(v)
-		if old != self.light.default_ct
-			self._log_change("white color temperature", int(1000000.0 / old + 0.5), int(1000000.0 / self.light.default_ct + 0.5), " K")
+		var n = self._num("ct", v)
+		self.light.set_default_ct(n)
+		if old != n
+			self._log_change("white color temperature", int(1000000.0 / old + 0.5), int(1000000.0 / n + 0.5), " K")
 		end
-		persist.wattvibe_ct = self.light.default_ct
-		self.save_settings()
+		self._store_num("ct", n)
 		# Live preview only while showing the default white (no device color active)
 		if !self.preview_active && !self.light.last_eq
 			self.light.set_default()
@@ -744,33 +735,24 @@ class WattVibeDriver
 	end
 
 	def set_ftp(v)
-		var n = int(v)
-		if n < 50   n = 50   end
-		if n > 600  n = 600  end
+		var n = self._num("ftp", v)
 		self._log_change("FTP", self.ftp, n, " W")
 		self.ftp = n
-		persist.wattvibe_ftp = n
-		self.save_settings()
+		self._store_num("ftp", n)
 	end
 
 	def set_max_hr(v)
-		var n = int(v)
-		if n < 100  n = 100  end
-		if n > 220  n = 220  end
+		var n = self._num("maxhr", v)
 		self._log_change("max heart rate", self.max_hr, n, " bpm")
 		self.max_hr = n
-		persist.wattvibe_maxhr = n
-		self.save_settings()
+		self._store_num("maxhr", n)
 	end
 
 	def set_pace_2k(v)
-		var n = int(v)
-		if n < 60   n = 60   end
-		if n > 600  n = 600  end
+		var n = self._num("pace2k", v)
 		if n != self.pace_2k  self._log_change("2k pace", self._fmt_pace(self.pace_2k), self._fmt_pace(n), " /500 m")  end
 		self.pace_2k = n
-		persist.wattvibe_pace2k = n
-		self.save_settings()
+		self._store_num("pace2k", n)
 	end
 
 	# Device kind change: only valid in "disconnected" state
@@ -864,14 +846,7 @@ class WattVibeDriver
 			end
 			scan_active = self.ble.scan_active
 		end
-		var z
-		if self.device_kind == 2
-			z = self.light.zone_for_hr(self.current_hr, self.max_hr)
-		elif self.device_kind == 1
-			z = self.light.zone_for_pace(self.current_pace, self.pace_2k)
-		else
-			z = self.light.zone_for(self.current_power, self.ftp)
-		end
+		var z = self.current_zone()
 		return {
 			"status":       self.status,
 			"state":        self.state,
@@ -892,9 +867,7 @@ class WattVibeDriver
 			"trainer_type": self.trainer_type,
 			"scan_active":  scan_active,
 			"devices":      devs,
-			"zones_pwr":    self.light.pwr_thresholds,
-			"zones_hr":     self.light.hr_thresholds,
-			"zones_pace":   self.light.pace_thresholds,
+			"zones":        self.light.thresholds,
 			"zone_hue":     z[0],
 			"zone_sat":     z[1],
 			"zone_colors":  self.light.zone_colors,
@@ -902,6 +875,22 @@ class WattVibeDriver
 			"default_ct":   self.light.default_ct,
 			"preview_active": self.preview_active,
 			"version":      self.VERSION
+		}
+	end
+
+	# Defaults and limits for the page (/app/defaults), keys and units as in get_status_map.
+	# Lists per device kind are indexed by it (0 = bike, 1 = rower, 2 = heart rate).
+	def get_defaults_map()
+		var limits = {}
+		for k: self.NUM_SETTINGS.keys()
+			var s = self.NUM_SETTINGS[k]
+			limits[k] = [s[1], s[2]]
+		end
+		return {
+			"zone_colors": self.light.DEFAULT_ZONE_COLORS,
+			"zones":       self.light.DEFAULT_THRESHOLDS,
+			"zone_names":  self.light.ZONE_NAMES,
+			"limits":      limits
 		}
 	end
 
@@ -947,16 +936,6 @@ class WattVibeDriver
 		end
 	end
 end
-
-if persist.find("wattvibe_ftp")        == nil  persist.wattvibe_ftp        = 300  end
-if persist.find("wattvibe_mac")        == nil  persist.wattvibe_mac        = ""   end
-if persist.find("wattvibe_name")       == nil  persist.wattvibe_name       = ""   end
-if persist.find("wattvibe_type")       == nil  persist.wattvibe_type       = 0    end
-if persist.find("wattvibe_kind")       == nil  persist.wattvibe_kind       = 0    end
-if persist.find("wattvibe_maxhr")      == nil  persist.wattvibe_maxhr      = 190  end
-if persist.find("wattvibe_pace2k")     == nil  persist.wattvibe_pace2k     = 130  end
-if persist.find("wattvibe_bri")        == nil  persist.wattvibe_bri        = 100  end
-if persist.find("wattvibe_ct")         == nil  persist.wattvibe_ct         = 250  end
 
 var wattvibe_driver = WattVibeDriver()
 tasmota.add_driver(wattvibe_driver)

@@ -2,8 +2,14 @@ import light
 import math
 
 class LightController
-	# Six zones, same color scheme for all device types
-	static ZONE_NAMES         = ["Recovery","Endurance","Tempo","Threshold","VO2 Max","Max"]
+	# Lists per device kind are indexed by it: 0 = indoor bike, 1 = rower, 2 = heart rate.
+	# The page gets the names, default colors and default thresholds from /app/defaults.
+	static ZONE_NAMES = [
+		["Recovery","Endurance","Tempo","Threshold","VO2 Max","Max"],
+		["Recovery","Endurance","Tempo","Threshold","VO2 Max","Max"],
+		["Rest","Aerobic","Aerobic+","Threshold","VO2 Max","Max"]
+	]
+	# Six zones, same colors for all device kinds
 	static DEFAULT_ZONE_COLORS = [
 		[0,   0  ],   # Recovery:  white (RGB channels, like every zone color)
 		[210, 255],   # Endurance: blue
@@ -13,19 +19,17 @@ class LightController
 		[0,   255]    # Max:       red
 	]
 
-	# Default zone upper-bound thresholds (ratio to reference value)
-	# Power: ratio to FTP; HR: ratio to max HR; Pace: pace_2k/current_pace (inverted, so higher = faster = harder)
-	static DEFAULT_PWR_THRESHOLDS  = [0.60, 0.76, 0.90, 1.05, 1.18]
-	static DEFAULT_HR_THRESHOLDS   = [0.50, 0.60, 0.70, 0.80, 0.90]
-	static DEFAULT_PACE_THRESHOLDS = [0.75, 0.85, 0.95, 1.00, 1.10]
-
-	static DEFAULT_CT  = 250    # mireds: default white color temperature (153=cool .. 500=warm)
-	static DEFAULT_BRI = 100    # master brightness 0..100
+	# Default zone upper-bound thresholds per device kind (ratio to the reference value):
+	# bike: power / FTP; rower: 2k pace / current pace (inverted, so higher = faster = harder);
+	# heart rate: HR / max HR
+	static DEFAULT_THRESHOLDS = [
+		[0.60, 0.76, 0.90, 1.05, 1.18],
+		[0.75, 0.85, 0.95, 1.00, 1.10],
+		[0.50, 0.60, 0.70, 0.80, 0.90]
+	]
 
 	var zone_colors
-	var pwr_thresholds
-	var hr_thresholds
-	var pace_thresholds
+	var thresholds      # per device kind, like DEFAULT_THRESHOLDS
 	var last_power
 	var default_ct      # mireds for CT/white mode (shown when no device is connected)
 	var master_bri      # user master brightness 0..100
@@ -35,15 +39,15 @@ class LightController
 	var last_sat        # last applied sat; nil = nothing shown yet
 	var last_eq         # whether the current color is equalized (zone) or plain (default white)
 
-	def init()
+	# bri: master brightness 0..100, ct: default white in mireds (WattVibeDriver.NUM_SETTINGS)
+	def init(bri, ct)
 		self.zone_colors = []
 		for c: self.DEFAULT_ZONE_COLORS  self.zone_colors.push([c[0], c[1]])  end
-		self.pwr_thresholds  = self.DEFAULT_PWR_THRESHOLDS
-		self.hr_thresholds   = self.DEFAULT_HR_THRESHOLDS
-		self.pace_thresholds = self.DEFAULT_PACE_THRESHOLDS
+		self.thresholds = []
+		for t: self.DEFAULT_THRESHOLDS  self.thresholds.push(t)  end
 		self.last_power = nil
-		self.default_ct = self.DEFAULT_CT
-		self.master_bri = self.DEFAULT_BRI
+		self.default_ct = ct
+		self.master_bri = bri
 		self.last_hue   = 0
 		self.last_sat   = nil
 		self.last_eq    = false
@@ -92,28 +96,27 @@ class LightController
 		return math.sqrt(balanced_lum)
 	end
 
-	# Equalization target = luminance of the dimmest zone color at full brightness.
-	# Every zone is scaled down to this so they all appear equally bright.
-	def recompute_lum()
-		var m = 1.0
-		for c: self.zone_colors
-			var l = self.lum_for(c[0], c[1])
-			if l < m  m = l  end
-		end
-		if m < 0.01  m = 0.01  end
-		self.lum_target = m
-	end
-
-	# While previewing a set of (possibly unsaved) colors, equalize against that set
-	# instead of the saved zone colors, so each preview step looks like the real zone.
-	def set_preview_target(colors)
+	# Luminance of the dimmest color in a list, at full brightness (at least 0.01)
+	def min_lum(colors)
 		var m = 1.0
 		for c: colors
 			var l = self.lum_for(c[0], c[1])
 			if l < m  m = l  end
 		end
 		if m < 0.01  m = 0.01  end
-		self.lum_preview = m
+		return m
+	end
+
+	# Equalization target = luminance of the dimmest zone color at full brightness.
+	# Every zone is scaled down to this so they all appear equally bright.
+	def recompute_lum()
+		self.lum_target = self.min_lum(self.zone_colors)
+	end
+
+	# While previewing a set of (possibly unsaved) colors, equalize against that set
+	# instead of the saved zone colors, so each preview step looks like the real zone.
+	def set_preview_target(colors)
+		self.lum_preview = self.min_lum(colors)
 	end
 
 	def clear_preview_target()
@@ -169,22 +172,16 @@ class LightController
 		self._apply(0, 0, false)
 	end
 
-	# Re-apply the current color at a new master brightness (0..100)
-	def set_brightness(v)
-		var n = int(v)
-		if n < 0    n = 0    end
-		if n > 100  n = 100  end
+	# Re-apply the current color at a new master brightness (0..100, checked by the driver)
+	def set_brightness(n)
 		self.master_bri = n
 		if self.last_sat != nil
 			self._apply(self.last_hue, self.last_sat, self.last_eq)
 		end
 	end
 
-	# Set the default white color temperature in mireds (153=cool .. 500=warm)
-	def set_default_ct(v)
-		var n = int(v)
-		if n < 153  n = 153  end
-		if n > 500  n = 500  end
+	# Set the default white color temperature in mireds (checked by the driver)
+	def set_default_ct(n)
 		self.default_ct = n
 	end
 
@@ -206,40 +203,19 @@ class LightController
 		return 5
 	end
 
-	def zone_for(power, ftp)
-		if ftp < 1  ftp = 1  end
-		var idx = self.zone_idx(power * 1.0 / ftp, self.pwr_thresholds)
-		return self.zone_colors[idx]
-	end
-
-	# HR zones: ratio = hr / max_hr (higher = harder, same direction as power)
-	def zone_for_hr(hr, max_hr)
-		if max_hr < 1  max_hr = 1  end
-		var idx = self.zone_idx(hr * 1.0 / max_hr, self.hr_thresholds)
-		return self.zone_colors[idx]
-	end
-
-	# Pace zones: pace is seconds/500m; LOWER pace = FASTER = HARDER
-	# ratio = pace_2k / current_pace  →  higher ratio = faster = harder
-	# Pace 0 = no stroke (rower at rest) → zone 0
-	def zone_for_pace(pace, pace_2k)
-		if pace < 1  return self.zone_colors[0]  end
-		var idx = self.zone_idx(pace_2k * 1.0 / pace, self.pace_thresholds)
-		return self.zone_colors[idx]
-	end
-
-	def apply_zone(power, ftp)
-		var z = self.zone_for(power, ftp)
-		self.set_color(z[0], z[1])
-	end
-
-	def apply_hr_zone(hr, max_hr)
-		var z = self.zone_for_hr(hr, max_hr)
-		self.set_color(z[0], z[1])
-	end
-
-	def apply_pace_zone(pace, pace_2k)
-		var z = self.zone_for_pace(pace, pace_2k)
-		self.set_color(z[0], z[1])
+	# Zone color [hue, sat] of a reading of device kind `kind` against its reference `ref`:
+	# bike: power / FTP, heart rate: HR / max HR (higher = harder).
+	# Rower: pace is seconds/500m, LOWER pace = FASTER = HARDER, so ratio = 2k pace / current pace;
+	# pace 0 = no stroke (rower at rest) → zone 0.
+	def zone_for(kind, value, ref)
+		var ratio
+		if kind == 1
+			if value < 1  return self.zone_colors[0]  end
+			ratio = ref * 1.0 / value
+		else
+			if ref < 1  ref = 1  end
+			ratio = value * 1.0 / ref
+		end
+		return self.zone_colors[self.zone_idx(ratio, self.thresholds[kind])]
 	end
 end

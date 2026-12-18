@@ -23,6 +23,7 @@ class WebHandler
 		webserver.on("/app",         / -> self.send_file(self.PAGE_FILE, "text/html"),               webserver.HTTP_GET)
 		webserver.on("/app/cmd",     / -> self.web_cmd(),                                            webserver.HTTP_GET)
 		webserver.on("/app/status",  / -> self.web_status(),                                         webserver.HTTP_GET)
+		webserver.on("/app/defaults", / -> self.web_defaults(),                                      webserver.HTTP_GET)
 		webserver.on("/app/logs",    / -> self.send_file(self.LOGS_FILE, "text/html"),               webserver.HTTP_GET)
 		webserver.on("/app/log.js",  / -> self.send_file(self.LOGJS_FILE, "application/javascript"), webserver.HTTP_GET)
 		webserver.on("/app/logtail", / -> self.web_logtail(),                                        webserver.HTTP_GET)
@@ -66,6 +67,14 @@ class WebHandler
 		end
 		webserver.content_open(200, "application/json")
 		webserver.content_send(body)
+		webserver.content_close()
+	end
+
+	# Defaults, zone names and input limits (WattVibeDriver.get_defaults_map). The page fetches them
+	# once, not with every status poll.
+	def web_defaults()
+		webserver.content_open(200, "application/json")
+		webserver.content_send(json.dump(self.driver.get_defaults_map()))
 		webserver.content_close()
 	end
 
@@ -114,36 +123,19 @@ class WebHandler
 			d.select_trainer(mac, atype, kind)
 		end
 		if webserver.has_arg("zones")
-			# format: "kind:t1,t2,t3,t4,t5"  where t1-t5 are integers (percentages)
-			var v = webserver.arg("zones")
-			var parts = string.split(v, ":")
-			if size(parts) == 2
-				var kind  = int(parts[0])
-				var tparts = string.split(parts[1], ",")
-				if size(tparts) == 5
-					var t = []
-					for p: tparts  t.push(int(p))  end
-					d.set_zone_thresholds(kind, t)
-				end
-			end
+			# "<kind>:t1,t2,t3,t4,t5" (thresholds_from_str)
+			var parts = string.split(webserver.arg("zones"), ":")
+			var t = (size(parts) == 2) ? d.thresholds_from_str(parts[1]) : nil
+			if t != nil  d.set_zone_thresholds(int(parts[0]), t)  end
 		end
 		if webserver.has_arg("zcolors")
-			# format: "h0,s0,h1,s1,h2,s2,h3,s3,h4,s4,h5,s5"
-			var parts = string.split(webserver.arg("zcolors"), ",")
-			if size(parts) == 12
-				var pairs = []
-				for i: 0..5  pairs.push([int(parts[i*2]), int(parts[i*2+1])])  end
-				d.set_zone_colors(pairs)
-			end
+			var c = d.colors_from_str(webserver.arg("zcolors"))
+			if c != nil  d.set_zone_colors(c)  end
 		end
 		if webserver.has_arg("preview")
-			# Same format as zcolors; cycles once through the colors for evaluation
-			var parts = string.split(webserver.arg("preview"), ",")
-			if size(parts) == 12
-				var pairs = []
-				for i: 0..5  pairs.push([int(parts[i*2]), int(parts[i*2+1])])  end
-				d.start_preview(pairs)
-			end
+			# Cycles once through the colors for evaluation
+			var c = d.colors_from_str(webserver.arg("preview"))
+			if c != nil  d.start_preview(c)  end
 		end
 	end
 

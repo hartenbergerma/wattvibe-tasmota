@@ -107,6 +107,7 @@ The lamp keeps the last 60 log lines. The WattVibe pages copy new lines into the
 | `/` | redirects to `/app` (Tasmota's own pages keep their menu) |
 | `/app` | the WattVibe page (`wattvibe_page.html`) |
 | `/app/status` | JSON: state, values, settings, scan results, version |
+| `/app/defaults` | JSON: zone names, default zone colors and limits (`LightController`), the limits of the number settings (`NUM_SETTINGS`) |
 | `/app/cmd?<setting>=<value>` | changes a setting or starts an action (`scan`, `mac`, `restart`, …) |
 | `/app/logs`, `/app/log.js` | debug log page and the log collector script |
 | `/app/logtail?since=<n>` | log lines after line `n` |
