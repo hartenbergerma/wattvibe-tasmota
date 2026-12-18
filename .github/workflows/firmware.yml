@@ -43,8 +43,18 @@ jobs:
 
       - name: Berry compile check
         run: |
-          make -C lib/libesp32/berry -j4 > /dev/null
-          lib/libesp32/berry/berry wattvibe/test/check.be wattvibe
+          if ! make -C lib/libesp32/berry -j4 > berry-make.log 2>&1; then
+            tail -40 berry-make.log
+            grep -iE 'error|No such file' berry-make.log | head -5 | while read -r l; do echo "::error title=Native Berry build::$l"; done
+            exit 1
+          fi
+          status=0
+          lib/libesp32/berry/berry wattvibe/test/check.be wattvibe > berry-check.log 2>&1 || status=$?
+          cat berry-check.log
+          if [ $status -ne 0 ]; then
+            grep -v '^ok ' berry-check.log | head -10 | while read -r l; do echo "::error title=Berry compile check (exit $status)::$l"; done
+            exit 1
+          fi
 
       - name: Install PlatformIO
         run: pip install -U https://github.com/pioarduino/platformio-core/archive/refs/tags/v6.1.19.zip
