@@ -71,8 +71,9 @@ To publish a release:
    ```
 
 The tag build checks that the tag matches `VERSION` and that the changelog has the section, then
-creates the GitHub release with `wattvibe-v0.4.0.bin`, `wattvibe-v0.4.0.factory.bin` and
-`sha256sums.txt`, with the changelog section as release notes.
+creates the GitHub release with `wattvibe-v0.4.0.bin`, `wattvibe-v0.4.0.factory.bin`,
+`wattvibe.bin` (a copy of `wattvibe-v0.4.0.bin` for the OTA Url) and `sha256sums.txt`, with the
+changelog section as release notes.
 
 ## Updating Tasmota
 

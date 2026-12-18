@@ -46,14 +46,8 @@ phone, and the bulb needs no app, cloud or hub.
 
 ## Install
 
-1. Download `wattvibe-vX.Y.Z.bin` from the
-   [latest release](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest).
-2. Open the lamp's Tasmota page (`http://<IP>/`), Firmware Upgrade → Use file upload, choose the
-   file, Start upgrade.
-3. After about a minute the lamp is at `http://wattvibe/`. Scan, choose your device, Restart &
-   Connect.
-
-WiFi setup, updates, serial flashing and all pages: [docs/install.md](docs/install.md).
+Through the Firmware Upgrade page of the lamp's Tasmota, from GitHub by OTA Url or by file
+upload: [Install](docs/install.md#install), [Update](docs/install.md#update).
 
 ## Documentation
 
@@ -66,14 +60,6 @@ WiFi setup, updates, serial flashing and all pages: [docs/install.md](docs/insta
 <p align="center">
   <img src="docs/images/logs.png" width="600" alt="Debug log page with download button and log lines">
 </p>
-
-## Building
-
-```sh
-pio run
-```
-
-builds the firmware into `build_output/firmware/`. Details: [docs/development.md](docs/development.md).
 
 ## Based on Tasmota
 

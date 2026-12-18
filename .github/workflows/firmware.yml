@@ -104,5 +104,7 @@ jobs:
           mkdir dist
           cp firmware/$ENV_NAME.bin dist/wattvibe-$TAG.bin
           cp firmware/$ENV_NAME.factory.bin dist/wattvibe-$TAG.factory.bin
+          # Same file without the version: releases/latest/download/wattvibe.bin is a fixed OTA url.
+          cp firmware/$ENV_NAME.bin dist/wattvibe.bin
           (cd dist && sha256sum * > sha256sums.txt)
           gh release create "$TAG" dist/* --title "WattVibe $TAG" --notes-file notes.md

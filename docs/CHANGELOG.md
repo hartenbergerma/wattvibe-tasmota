@@ -4,8 +4,7 @@
 
 First public release.
 
-**Install**: on a new lamp, Firmware Upgrade → Use file upload with `wattvibe-v0.3.0.bin`; the
-lamp installs the WattVibe files and settings and is then at `http://wattvibe/`. See
+**Install and update**:
 [docs/install.md](https://github.com/hartenbergerma/wattvibe-tasmota/blob/main/docs/install.md).
 
 Features:
@@ -20,6 +19,7 @@ Features:
 - The WattVibe page at `http://wattvibe/`, Tasmota's menu at `http://wattvibe/tasmota`, debug
   logs with download at `http://wattvibe/app/logs`.
 - The firmware installs its WattVibe files and settings on first start.
+- Updates from GitHub: Firmware Upgrade → Use web server installs the newest release.
 
 Since v0.2:
 
@@ -28,10 +28,11 @@ Since v0.2:
   restart. Lower Bluetooth scan duty so WiFi stays responsive.
 - Watchdogs restart the lamp when the BLE stack stops answering.
 - More free RAM: unused Tasmota drivers removed, smaller log buffer.
-- Firmware upgrade always restarts after switching to safeboot.
+- Firmware upgrade always restarts after switching to safeboot, by file upload and by OTA Url.
 - Version shown in the page footer.
 
 Files:
 
 - `wattvibe-v0.3.0.bin`: Firmware Upgrade on the lamp.
+- `wattvibe.bin`: the same file, for the OTA Url.
 - `wattvibe-v0.3.0.factory.bin`: full image for serial flashing at offset 0.
