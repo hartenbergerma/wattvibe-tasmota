@@ -14,6 +14,3 @@
 ## Known issues
 
 - Check the "not all channels at 100 %" requirement.
-- Zone Colors → Reset on the page sets Threshold to hue 54 and VO2 Max to hue 28
-  (`wattvibe_page.html`, `DC`); the lamp's defaults are hue 45 and 18
-  (`wattvibe_light.be`, `DEFAULT_ZONE_COLORS`).
