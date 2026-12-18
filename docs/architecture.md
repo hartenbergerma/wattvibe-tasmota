@@ -26,7 +26,13 @@ access point) barely works while Bluetooth is on, so `autoexec.be` keeps Bluetoo
 | joined | off | orange | switch Bluetooth on, restart |
 | joined | on | green | load the WattVibe scripts |
 | none after 45 s | on | purple | switch Bluetooth off, restart |
-| none after 45 s | off | red | open the setup portal (`WifiConfig 2`) |
+| none after 45 s | off | red | open the setup portal (`WifiConfig 2`), unless it is already open |
+
+"Joined" means the station interface has an address from the router (`tasmota.wifi()['ip']`),
+checked every second until it does. `tasmota.wifi()['up']` and `tasmota.when_network_up` also
+count the portal's own address (192.168.4.1), so they report the network up while the portal is
+open. `WifiConfig 2` while the portal is open restarts the lamp. Tasmota opens the portal itself
+when no SSID is set, or with `WifiConfig 2` stored once the station retries fail.
 
 The stored WiFi fallback stays `WifiConfig 4` (keep retrying). With `WifiConfig 2` stored,
 every short WiFi dropout would open the portal for 3 minutes and then restart the lamp.

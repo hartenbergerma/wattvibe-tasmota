@@ -18,6 +18,7 @@ import light
 # boot, and WifiConfig 4 is restored once the lamp is back on a network.
 
 var WV_NO_WIFI_MS = 45000   # no WiFi after this long -> assume the device is (about to be) in setup mode
+var WV_POLL_MS    = 1000    # how often to check whether the device has joined a WiFi network
 var WV_WIFI_RETRY = 4       # WifiConfig 4: keep retrying on WiFi loss
 
 def toggleBLE(state)
@@ -32,13 +33,18 @@ def loadWattvibe()
     load('wattvibe.be')
 end
 
-def wv_wifi_up()
-    return tasmota.wifi().find('up', false) == true
+# Joined a WiFi network: the station interface has an address from the router. tasmota.wifi()['up']
+# and tasmota.when_network_up cannot tell this apart from setup mode: they also count the setup
+# portal's own address (192.168.4.1) as up.
+def wv_joined()
+    return tasmota.wifi().find('ip') != nil
 end
 
-# Runs once, as soon as the device has an IP address on a WiFi network. It never runs while the
-# device is in setup (access point) mode: Tasmota only reports the network "up" in station mode,
-# which is why the no-WiFi case is handled by the timer below.
+# The setup portal (access point) is open: up, but not joined.
+def wv_portal_open()
+    return tasmota.wifi().find('up', false) == true && !wv_joined()
+end
+
 def wv_restore_wifi_retry()
     var r = tasmota.cmd("WifiConfig")
     var cfg = (r != nil) ? r.find("WifiConfig") : nil
@@ -46,7 +52,7 @@ def wv_restore_wifi_retry()
     tasmota.cmd("WifiConfig " + str(WV_WIFI_RETRY))
 end
 
-tasmota.when_network_up(def ()
+def wv_on_joined()
     wv_restore_wifi_retry()
     if tasmota.get_option(115) == 0
         light.set({"power": true, "hue": 23, "sat": 255})
@@ -55,15 +61,35 @@ tasmota.when_network_up(def ()
         light.set({"power": true, "hue": 120, "sat": 255})
         tasmota.set_timer(2000, /-> loadWattvibe())
     end
-end)
+end
 
-tasmota.set_timer(WV_NO_WIFI_MS, def ()
-    if wv_wifi_up()  return  end
+def wv_on_no_wifi()
     if tasmota.get_option(115) == 1
         light.set({"power": true, "hue": 270, "sat": 255})
         tasmota.set_timer(500, /-> toggleBLE(0))
     else
         light.set({"power": true, "hue": 0, "sat": 255})
-        tasmota.cmd("WifiConfig 2")   # opens the setup portal now; restarts after 3 minutes
+        # Tasmota opens the portal itself when no SSID is set. WifiConfig 2 while it is open
+        # restarts the lamp.
+        if !wv_portal_open()
+            tasmota.cmd("WifiConfig 2")   # opens the setup portal now; restarts after 3 minutes
+        end
     end
+end
+
+# Keeps polling while the setup portal is open: saving a WiFi in the portal joins it (Tasmota tests
+# the new credentials), and the lamp then switches BLE on and restarts.
+def wv_poll_joined()
+    if wv_joined()
+        wv_on_joined()
+    else
+        tasmota.set_timer(WV_POLL_MS, wv_poll_joined)
+    end
+end
+
+wv_poll_joined()
+
+tasmota.set_timer(WV_NO_WIFI_MS, def ()
+    if wv_joined()  return  end   # wv_poll_joined takes it within a second
+    wv_on_no_wifi()
 end)
