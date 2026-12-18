@@ -234,26 +234,8 @@ class BLEHandler
 		return self.cbuf.geti(pos, 2)              # SINT16, Watts
 	end
 
-	# Rower Data (chr 0x2AD1) - FTMS spec §4.8, Table 4.9
-	# Bit 0 is inverted: 0 means Stroke Rate + Stroke Count are present.
-	def parse_power_rower()
-		var dlen = self.cbuf[0]
-		if dlen < 2  return nil  end
-		var flags = self.cbuf[1] | (self.cbuf[2] << 8)
-		var pos   = 3
-
-		if (flags & 0x0001) == 0  pos += 3  end  # Stroke Rate (UINT8) + Stroke Count (UINT16)
-		if (flags & 0x0002) != 0  pos += 1  end  # Average Stroke Rate (UINT8)
-		if (flags & 0x0004) != 0  pos += 3  end  # Total Distance (UINT24)
-		if (flags & 0x0008) != 0  pos += 2  end  # Instantaneous Pace
-		if (flags & 0x0010) != 0  pos += 2  end  # Average Pace
-
-		if (flags & 0x0020) == 0  return nil  end  # Instantaneous Power not present
-		if pos + 1 > dlen         return nil  end
-		return self.cbuf.geti(pos, 2)              # SINT16, Watts
-	end
-
 	# Rower Instantaneous Pace (chr 0x2AD1) - FTMS spec §4.8, Table 4.9
+	# Bit 0 is inverted: 0 means Stroke Rate + Stroke Count are present.
 	# Pace field is at flag bit 3 (1 = present), UINT16, seconds per 500m.
 	def parse_pace_rower()
 		var dlen = self.cbuf[0]
