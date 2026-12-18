@@ -81,6 +81,37 @@ char* GetOtaUrl(char *otaurl, size_t otaurl_size)
   return otaurl;
 }
 
+#if defined(ESP32) && defined(USE_WEBCLIENT_HTTPS) && !defined(FIRMWARE_MINIMAL)
+// WattVibe: safeboot stays in safeboot when it cannot download the firmware (no release published
+// yet, no internet, wrong url). Before the switch to safeboot, the url is requested here and the
+// switch only happens if it serves an ESP32 firmware image (HTTP 200, first byte 0xE9).
+bool OtaUrlServesFirmware(const char *url) {
+  HTTPClientLight http;
+  if (!http.begin(url)) {
+    AddLog(LOG_LEVEL_INFO, PSTR("OTA: Unsupported url %s"), url);
+    return false;
+  }
+  http.useHTTP10(true);
+  http.setFollowRedirects(HTTPC_STRICT_FOLLOW_REDIRECTS);
+  int code = http.GET();
+  int len = http.getSize();
+  int first = -1;
+  if ((200 == code) && (len > 0)) {
+    WiFiClient *stream = http.getStreamPtr();
+    if (stream) {
+      uint32_t start = millis();
+      while (!stream->available() && stream->connected() && (millis() - start < 5000)) { delay(10); }
+      first = stream->read();
+      stream->stop();                                   // close without reading the rest of the file
+    }
+  }
+  http.end();
+  bool found = (0xE9 == first);
+  AddLog(LOG_LEVEL_INFO, PSTR("OTA: %s firmware at %s (HTTP %d, %d bytes)"), found ? "Found" : "No", url, code, len);
+  return found;
+}
+#endif  // ESP32 && USE_WEBCLIENT_HTTPS && !FIRMWARE_MINIMAL
+
 String ResolveToken(const char* input) {
   String resolved = input;
   resolved.replace(F("%hostname%"), TasmotaGlobal.hostname);
@@ -1474,6 +1505,14 @@ void Every250mSeconds(void)
           } else
 #endif  // USE_WEBCLIENT_HTTPS
           if (EspSingleOtaPartition()) {
+#ifdef USE_WEBCLIENT_HTTPS
+            // WattVibe: switch to safeboot only if the url serves a firmware; otherwise the upgrade
+            // fails (and is retried) here instead of leaving the lamp in safeboot.
+            if (!OtaUrlServesFirmware(full_ota_url)) {
+              TasmotaGlobal.ota_state_flag = 2;         // Upgrade failed - retry
+              break;                                    // no download below: there is no second OTA partition
+            }
+#endif  // USE_WEBCLIENT_HTTPS
             // WattVibe: as in HandleSwitchBootPartition, a timer outside the main loop resets the
             // chip if the restart has not happened within 10 s, and the boot partition is switched
             // before the restart steps that hung. The OTA url is in flash already (SettingsSave(1)

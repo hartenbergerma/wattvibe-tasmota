@@ -60,7 +60,8 @@ For a lamp with WattVibe: `http://wattvibe/tasmota` → Firmware Upgrade, then o
 
 - Use web server: Start upgrade. The OTA Url field shows
   `https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest/download/wattvibe.bin`,
-  the newest WattVibe release.
+  the newest WattVibe release. If the lamp does not restart, it got no firmware from the OTA Url
+  (Tools → Console: `OTA: No firmware at …`) and keeps the installed version.
 - Use file upload: choose the new `wattvibe-vX.Y.Z.bin`, Start upgrade.
 
 A firmware with different WattVibe files writes them to the lamp and applies the WattVibe settings

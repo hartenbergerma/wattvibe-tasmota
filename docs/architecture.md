@@ -140,7 +140,7 @@ Each change is marked with a `WattVibe` comment in the source.
 | `tasmota/tasmota_xdrv_driver/xdrv_52_9_berry.ino` | `WattVibeInstall()`: installs the embedded WattVibe files and settings (`WATTVIBE_EMBED`) |
 | `tasmota/tasmota_xdrv_driver/xdrv_01_9_webserver.ino` | `/` opens the WattVibe page unless called with `tasmota=1` or from a Tasmota page; firmware upgrade by file: the safeboot switch arms `EspArmForcedReset`, and the answer reaches the browser before the restart |
 | `tasmota/tasmota_support/support_esp32.ino` | `EspArmForcedReset()`: a timer outside the main loop resets the chip if the restart after the safeboot switch has not happened within 10 s |
-| `tasmota/tasmota_support/support_tasmota.ino` | firmware upgrade by OTA url: arms `EspArmForcedReset` and switches to safeboot before saving and restarting |
+| `tasmota/tasmota_support/support_tasmota.ino` | firmware upgrade by OTA url: requests the url first and switches to safeboot only if it serves a firmware (HTTP 200, first byte 0xE9), otherwise the upgrade fails without leaving WattVibe (safeboot would stay in safeboot); arms `EspArmForcedReset` and switches to safeboot before saving and restarting |
 | `tasmota/html_uncompressed/HTTP_HEAD_LAST_SCRIPT32.h` (+ compressed) | upgrade page: requests time out after 5 s and any unexpected answer is retried |
 | `tasmota/include/tasmota_configurations.h` | `WATTVIBE_TRIM`: removes unused drivers to free RAM for WiFi and BLE |
 | `tasmota/include/tasmota.h` | smaller log buffer (3096 bytes) on the ESP32-C3 BLE build |
