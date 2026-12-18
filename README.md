@@ -4,7 +4,7 @@
 [![Release](https://img.shields.io/github/v/release/hartenbergerma/wattvibe-tasmota)](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest)
 [![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE.txt)
 
-WattVibe allows your Tasmota lightbulb to act as a workout intensity indicator. You can connect the bulb directly with your smart bike trainer, rower or heart-rate monitor via Bluetooth, allowing it to adjust to your metrics in real-time. Setup works via the browser of any device, and everything runs locally on the bulb needing no app, cloud or hub.
+WattVibe allows your Tasmota lightbulb to act as a workout intensity indicator. You can connect the bulb directly with your smart bike trainer, rower or heart-rate monitor via Bluetooth, allowing it to adjust to your metrics in real-time. Setup works via the browser of any device, and **everything runs locally on the bulb needing no app, cloud or hub.**
 
 <p align="center">
   <img src="docs/images/zones.svg" width="760" alt="Default zone colors from easy to all-out, by power, heart rate or pace: zone 0 white, 1 blue, 2 green, 3 yellow, 4 orange, 5 red">
@@ -20,11 +20,11 @@ WattVibe allows your Tasmota lightbulb to act as a workout intensity indicator. 
 
 - **Bikes, rowers, heart rate**: Connect indoor bike trainers, heart-rate (HR) monitors, and rowers.
 - **Six training zones** determined from your [FTP](https://www.trainerroad.com/blog/what-ftp-really-means-to-cyclists/) (bike), max heart rate (HR monitor) or 2k pace (rower), with editable limits.
-- **Your colors**: Change the zone colors to what suits you
-- **Automatic reconnect**: the lamp connects to your configured training device.
-- **Acts like regular light** when your training device is not connected 
-- **Local web interface** for setup and configuring all your settings under `http://wattvibe/`
-- **Easy installation and updates** using Tasmotas OTA update process.
+- **Your colors**: Change the zone colors to what suits you.
+- **Automatic reconnect**: The lamp connects to your configured training device.
+- **Acts like a regular light** when your training device is not connected.
+- **Local web interface** for setup and configuring all your settings under `http://wattvibe/`.
+- **Easy installation and updates** using Tasmota's OTA update process.
 
 ## Hardware Support
 
@@ -34,8 +34,8 @@ WattVibe allows your Tasmota lightbulb to act as a workout intensity indicator. 
 
 ## Getting Started
 
-If your light does not yet have Wattvibe installed follow the [Installation](docs/install.md#installation) instructions first.
-Otherwise, start with the [setup]((docs/install.md#setup)).
+If your light does not yet have WattVibe installed, follow the [Installation](docs/install.md#installation) instructions first.
+Then continue with the [setup](docs/install.md#setup).
 After that, you can start to [use WattVibe](docs/usage.md), or [update](docs/install.md#update) it to the newest version.
 
 ## Documentation
