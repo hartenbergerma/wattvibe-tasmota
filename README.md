@@ -6,8 +6,7 @@
 
 **A smart bulb that shows your training zone.** WattVibe connects a Tasmota bulb to your smart
 trainer, rower or heart-rate monitor over Bluetooth and sets the light color to your current
-zone: blue for endurance, yellow at threshold, red when you go all out. You set it up from your
-phone, and the bulb needs no app, cloud or hub.
+zone. You set it up from your phone, and the bulb needs no app, cloud or hub.
 
 <p align="center">
   <img src="docs/images/page-bike.png" width="260" alt="WattVibe page with a bike trainer connected: 245 W, FTP 250, light settings">
@@ -47,19 +46,16 @@ phone, and the bulb needs no app, cloud or hub.
 ## Install
 
 Through the Firmware Upgrade page of the lamp's Tasmota, from GitHub by OTA Url or by file
-upload: [Install](docs/install.md#install), [Update](docs/install.md#update).
+upload: [Installation](docs/install.md#installation), [Update](docs/install.md#update).
 
 ## Documentation
 
-- [Installing and using WattVibe](docs/install.md)
+- [Installation, Setup, and Update](docs/install.md)
+- [Using WattVibe](docs/usage.md): connecting a device, settings, pages
 - [How it works](docs/architecture.md), including the changes to Tasmota
 - [Development](docs/development.md): building, deploying scripts, releases, updating Tasmota
 - [Roadmap and known issues](docs/roadmap.md)
 - [Changelog](docs/CHANGELOG.md)
-
-<p align="center">
-  <img src="docs/images/logs.png" width="600" alt="Debug log page with download button and log lines">
-</p>
 
 ## Based on Tasmota
 

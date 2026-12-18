@@ -17,5 +17,6 @@ The WattVibe app: these files run on the lamp's file system. The firmware build 
 | `flash.sh` | Uploads a firmware through the safeboot partition |
 | `test/check.be` | Compile check for the Berry scripts |
 
-Usage: [docs/install.md](../docs/install.md). Development: [docs/development.md](../docs/development.md).
+Installation: [docs/install.md](../docs/install.md). Usage: [docs/usage.md](../docs/usage.md).
+Development: [docs/development.md](../docs/development.md).
 How it works: [docs/architecture.md](../docs/architecture.md).
