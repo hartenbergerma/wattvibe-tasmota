@@ -27,7 +27,8 @@ This builds the `tasmota32c3-bluetooth` environment. The output is in `build_out
 
 The build packs the files listed in `custom_files_upload` (`platformio_override.ini`) and the
 commands in `wattvibe/wattvibe_settings.txt` into the firmware. A new lamp file goes into that
-list.
+list. A new command in `wattvibe_settings.txt` needs an entry in `FIRMWARE_DEFAULTS`
+(`pio-tools/wattvibe_embed.py`).
 
 ## Trying script changes on a lamp
 

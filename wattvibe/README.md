@@ -12,7 +12,7 @@ The WattVibe app: these files run on the lamp's file system. The firmware build 
 | `wattvibe_web.be` | `WebHandler`: `/app` endpoints |
 | `wattvibe_page.html` | The WattVibe page |
 | `wattvibe_logs.html`, `wattvibe_log.js` | Debug log page and the browser-side log collector |
-| `wattvibe_settings.txt` | Tasmota commands applied on install and by `deploy.sh` |
+| `wattvibe_settings.txt` | Tasmota commands: the firmware's defaults, applied on install and by `deploy.sh` |
 | `deploy.sh` | Uploads the scripts and pages to a lamp and applies the settings |
 | `flash.sh` | Uploads a firmware through the safeboot partition |
 | `test/check.be` | Compile check for the Berry scripts |

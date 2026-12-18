@@ -28,6 +28,7 @@ tasmota/user/*
 tasmota/include/local_ca_data.h
 tasmota/include/local_ca_descriptor.h
 tasmota/include/wattvibe_files.h
+tasmota/include/wattvibe_defaults.h
 variants
 variants3
 build

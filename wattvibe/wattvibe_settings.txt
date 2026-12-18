@@ -1,8 +1,9 @@
 # Tasmota settings for WattVibe, one command per line; lines starting with # are comments.
 # deploy.sh sends them on every deploy. A firmware with the WattVibe files built in
 # (pio-tools/wattvibe_embed.py) sends them once, when it installs its files on the lamp.
-# The firmware has the same values as defaults (user_config_override.h), but a firmware upgrade
-# keeps the lamp's stored settings.
+# The build also makes them the firmware's defaults, for a new lamp or one reset by 7 quick power
+# cycles (tasmota/include/wattvibe_defaults.h); a firmware upgrade keeps the lamp's stored settings.
+# Each command needs an entry in FIRMWARE_DEFAULTS in pio-tools/wattvibe_embed.py.
 
 # SaveData 0: by default Tasmota writes its settings to flash about once a second after any change,
 # and the current light color is part of them: that is a flash write on every zone change while a
@@ -16,12 +17,7 @@ SetOption65 0
 # SetOption3 0: MQTT off.
 SetOption3 0
 
-# WifiConfig 4: on WiFi loss the lamp keeps retrying (as the vendor ships it). autoexec.be opens
-# the setup portal itself when there is no WiFi at boot.
-WifiConfig 4
-
-# OtaUrl: Firmware Upgrade → Use web server installs the newest WattVibe release. The firmware has
-# the same URL as default (OTA_URL in platformio_override.ini).
+# OtaUrl: Firmware Upgrade → Use web server installs the newest WattVibe release.
 OtaUrl https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest/download/wattvibe.bin
 
 # Hostname restarts the lamp. The settings are sent in one Backlog that ends with Restart 1: the

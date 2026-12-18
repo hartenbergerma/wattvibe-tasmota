@@ -125,6 +125,11 @@ together with a hash of all of them. On start, `WattVibeInstall()` in `xdrv_52_9
 compares that hash with `/wattvibe.ver` on the lamp; if they differ it writes the files, runs
 the settings as one `Backlog` and restarts.
 
+The same commands become the firmware's defaults, which a new lamp, or one reset by 7 quick
+power cycles, starts with: the script writes them as defines into
+`tasmota/include/wattvibe_defaults.h` (generated, not in git), which `user_config_override.h`
+includes. `FIRMWARE_DEFAULTS` in the script names the define of each command.
+
 ## Changes to Tasmota
 
 Each change is marked with a `WattVibe` comment in the source.
