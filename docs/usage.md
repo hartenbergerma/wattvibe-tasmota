@@ -11,6 +11,11 @@ Installing WattVibe and connecting the lamp to your WiFi: [Installation, Setup, 
 The lamp reconnects to this device whenever it is switched on again. To change devices, scan
 again.
 
+### Tested Devices
+Wattvibe has been tested with the following devices:
+- Wahoo Kickr Core 1
+- Garmin HRM-Pro Plus
+
 ## Settings
 
 - **FTP** (bike), **Max HR** (heart-rate monitor) or **2k pace** (rower, your 500 m split at

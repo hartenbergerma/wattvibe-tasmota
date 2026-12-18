@@ -1,25 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="840" height="96" viewBox="0 0 840 96" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
-<title>WattVibe default zone colors (power zones, % of FTP)</title>
-<clipPath id="r"><rect width="840" height="96" rx="12"/></clipPath>
-<g clip-path="url(#r)">
-<rect x="0" width="140" height="96" fill="#ffffff"/>
-<text x="70.0" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="#111">Recovery</text>
-<text x="70.0" y="68" text-anchor="middle" font-size="15" fill="#111" fill-opacity="0.85">&lt; 60 % FTP</text>
-<rect x="140" width="140" height="96" fill="#0080ff"/>
-<text x="210.0" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="#fff">Endurance</text>
-<text x="210.0" y="68" text-anchor="middle" font-size="15" fill="#fff" fill-opacity="0.85">60–76 % FTP</text>
-<rect x="280" width="140" height="96" fill="#00ff00"/>
-<text x="350.0" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="#111">Tempo</text>
-<text x="350.0" y="68" text-anchor="middle" font-size="15" fill="#111" fill-opacity="0.85">76–90 % FTP</text>
-<rect x="420" width="140" height="96" fill="#ffbf00"/>
-<text x="490.0" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="#111">Threshold</text>
-<text x="490.0" y="68" text-anchor="middle" font-size="15" fill="#111" fill-opacity="0.85">90–105 % FTP</text>
-<rect x="560" width="140" height="96" fill="#ff4d00"/>
-<text x="630.0" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="#fff">VO2 Max</text>
-<text x="630.0" y="68" text-anchor="middle" font-size="15" fill="#fff" fill-opacity="0.85">105–118 % FTP</text>
-<rect x="700" width="140" height="96" fill="#ff0000"/>
-<text x="770.0" y="42" text-anchor="middle" font-size="18" font-weight="700" fill="#fff">Max</text>
-<text x="770.0" y="68" text-anchor="middle" font-size="15" fill="#fff" fill-opacity="0.85">≥ 118 % FTP</text>
+<svg xmlns="http://www.w3.org/2000/svg" width="840" height="130" viewBox="0 0 840 130" font-family="system-ui,-apple-system,Segoe UI,Roboto,sans-serif">
+<title>WattVibe default zone colors: six zones from easy to all-out, from power, heart rate or pace</title>
+<clipPath id="r"><rect width="840" height="80" rx="12"/></clipPath>
+<g clip-path="url(#r)" font-size="18" font-weight="700" text-anchor="middle">
+<rect x="0" width="140" height="80" fill="#ffffff"/>
+<text x="70" y="46" fill="#111">Zone 0</text>
+<rect x="140" width="140" height="80" fill="#0080ff"/>
+<text x="210" y="46" fill="#fff">Zone 1</text>
+<rect x="280" width="140" height="80" fill="#00ff00"/>
+<text x="350" y="46" fill="#111">Zone 2</text>
+<rect x="420" width="140" height="80" fill="#ffbf00"/>
+<text x="490" y="46" fill="#111">Zone 3</text>
+<rect x="560" width="140" height="80" fill="#ff4d00"/>
+<text x="630" y="46" fill="#fff">Zone 4</text>
+<rect x="700" width="140" height="80" fill="#ff0000"/>
+<text x="770" y="46" fill="#fff">Zone 5</text>
 </g>
-<rect x="0.5" y="0.5" width="839" height="95" rx="12" fill="none" stroke="#888" stroke-opacity="0.5"/>
+<rect x="0.5" y="0.5" width="839" height="79" rx="12" fill="none" stroke="#888" stroke-opacity="0.5"/>
+<g fill="#8b949e" font-size="15">
+<rect x="0" y="99" width="826" height="2"/>
+<path d="M840 100 L826 94 L826 106 Z"/>
+<text x="0" y="124">easy</text>
+<text x="420" y="124" text-anchor="middle">power, heart rate or pace</text>
+<text x="840" y="124" text-anchor="end">all-out</text>
+</g>
 </svg>
