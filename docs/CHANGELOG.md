@@ -1,6 +1,6 @@
 # Changelog
 
-## v0.3.0 - 2026-12-17
+## v0.3.0 - 2026-12-18
 
 First public release.
 
