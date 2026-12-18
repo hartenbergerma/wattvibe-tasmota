@@ -90,7 +90,8 @@ The lamp keeps the last 60 log lines. The WattVibe pages copy new lines into the
 ## `LightController` (`wattvibe_light.be`)
 
 - **Zones**: the value divided by its reference (FTP, max HR, or for the rower 2k pace / current
-  pace) is compared with five upper limits, giving zone 0–5.
+  pace) is compared with five upper limits, giving zone 0–5. A rower at rest (pace 0) is in
+  zone 0.
 - **Equal perceived brightness**: each zone color is dimmed to the perceived luminance of the
   dimmest zone color, so changing zones does not look brighter or dimmer. The master brightness
   scales all of them.

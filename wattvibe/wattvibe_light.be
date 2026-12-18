@@ -221,8 +221,9 @@ class LightController
 
 	# Pace zones: pace is seconds/500m; LOWER pace = FASTER = HARDER
 	# ratio = pace_2k / current_pace  →  higher ratio = faster = harder
+	# Pace 0 = no stroke (rower at rest) → zone 0
 	def zone_for_pace(pace, pace_2k)
-		if pace < 1  return self.zone_colors[5]  end
+		if pace < 1  return self.zone_colors[0]  end
 		var idx = self.zone_idx(pace_2k * 1.0 / pace, self.pace_thresholds)
 		return self.zone_colors[idx]
 	end
