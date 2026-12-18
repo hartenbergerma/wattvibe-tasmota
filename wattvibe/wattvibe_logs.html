@@ -23,7 +23,7 @@ function show(s){
   var p=g('log'),end=p.scrollHeight-p.scrollTop-p.clientHeight<30;
   p.textContent=s.lines.join('\n');
   if(end)p.scrollTop=p.scrollHeight;
-  g('info').textContent=s.lines.length+' lines kept in this browser (up to 3000). The lamp keeps its last 60.';
+  g('info').textContent=s.lines.length+' lines kept in this browser (up to '+wvl.MAX+').'+(s.keep?' The lamp keeps its last '+s.keep+'.':'');
 }
 function dl(){
   var s=wvl.load(),a=document.createElement('a'),d=new Date(),p=function(n){return(n<10?'0':'')+n};
@@ -35,12 +35,11 @@ function clr(){if(confirm('Clear the log in this browser and on the lamp?'))wvl.
 var polling=false;
 function poll(){
   if(polling)return;polling=true;
-  var c=new AbortController(),t=setTimeout(function(){c.abort()},5000);
-  fetch('/app/status?_='+Date.now(),{signal:c.signal}).then(function(r){clearTimeout(t);if(!r.ok)throw 0;return r.json()}).then(function(d){
+  fx('/app/status?_='+Date.now()).then(function(r){return r.json()}).then(function(d){
     polling=false;
     g('mem').textContent='Free memory: '+d.heap_free+' kB now, lowest '+d.heap_min+' kB since the lamp started';
     wvl.sync(d,show);
-  },function(){clearTimeout(t);polling=false;g('mem').textContent='Lamp not reachable, retrying…'});
+  },function(){polling=false;g('mem').textContent='Lamp not reachable, retrying…'});
 }
 show(wvl.load());
 // Lines stored by another WattVibe tab (e.g. the main page) arrive through this event.

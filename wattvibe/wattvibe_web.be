@@ -69,8 +69,9 @@ class WebHandler
 		webserver.content_close()
 	end
 
-	# Log lines numbered above `since`, as {"seq":last,"up":millis,"first":oldest kept,"lines":[[n,millis,text],...]}.
-	# `clear` empties the lamp's log first. Sent line by line, so no large reply string is built.
+	# Log lines numbered above `since`, as {"seq":last,"up":millis,"first":oldest kept,"keep":LOG_LINES,
+	# "lines":[[n,millis,text],...]}. `clear` empties the lamp's log first. Sent line by line, so no
+	# large reply string is built.
 	def web_logtail()
 		var d = self.driver
 		if webserver.has_arg("clear")  d.clear_logs()  end
@@ -78,7 +79,7 @@ class WebHandler
 		var n = size(d.logs)
 		var first = d.log_seq - n + 1
 		webserver.content_open(200, "application/json")
-		webserver.content_send('{"seq":' + str(d.log_seq) + ',"up":' + str(tasmota.millis()) + ',"first":' + str(first) + ',"lines":[')
+		webserver.content_send('{"seq":' + str(d.log_seq) + ',"up":' + str(tasmota.millis()) + ',"first":' + str(first) + ',"keep":' + str(d.LOG_LINES) + ',"lines":[')
 		var sep = ""
 		var i = 0
 		while i < n

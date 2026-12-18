@@ -1,7 +1,16 @@
 // WattVibe log collector, loaded by wattvibe_page.html and wattvibe_logs.html (served as /app/log.js).
-// The lamp keeps only its last 60 log lines. While a WattVibe page is open, new lines are copied
-// into this browser's localStorage, where the history survives lamp restarts and page reloads.
-// Each browser, and each address of the lamp (wattvibe / its IP), keeps its own history.
+// The lamp keeps only its last LOG_LINES (wattvibe.be) log lines. While a WattVibe page is open, new
+// lines are copied into this browser's localStorage, where the history survives lamp restarts and
+// page reloads. Each browser, and each address of the lamp (wattvibe / its IP), keeps its own history.
+
+// fetch with a 5 s timeout, for both pages; rejects on an HTTP error.
+function fx(u) {
+  var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 5000);
+  return fetch(u, { signal: c.signal }).then(
+    function (r) { clearTimeout(t); if (!r.ok) throw 0; return r; },
+    function (e) { clearTimeout(t); throw e; });
+}
+
 var wvl = (function () {
   var KEY = 'wattvibe_log', MAX = 3000, busy = false;
 
@@ -36,9 +45,8 @@ var wvl = (function () {
     var same = sameBoot(s, boot, st.log_seq), since = same ? s.seq : 0;
     if (same && st.log_seq == s.seq) return;
     busy = true;
-    var c = new AbortController(), t = setTimeout(function () { c.abort(); }, 5000);
-    fetch('/app/logtail?since=' + since + '&_=' + Date.now(), { signal: c.signal })
-      .then(function (r) { clearTimeout(t); if (!r.ok) throw 0; return r.json(); })
+    fx('/app/logtail?since=' + since + '&_=' + Date.now())
+      .then(function (r) { return r.json(); })
       .then(function (d) {
         busy = false;
         var s = load(), now = Date.now(), boot = now - d.up;   // read again: another tab may have added lines
@@ -47,26 +55,27 @@ var wvl = (function () {
           s.seq = 0; s.boot = boot;
         }
         if (d.first > s.seq + 1 && (s.seq > 0 || s.lines.length > 0))
-          s.lines.push('--- ' + (d.first - s.seq - 1) + ' lines missing (the lamp keeps only its last 60) ---');
+          s.lines.push('--- ' + (d.first - s.seq - 1) + ' lines missing (the lamp keeps only its last ' + d.keep + ') ---');
         var added = 0;
         d.lines.forEach(function (l) {
           if (l[0] > s.seq) { s.lines.push(ts(now - (d.up - l[1])) + '  ' + l[2]); s.seq = l[0]; added++; }
         });
         s.boot = boot;
+        s.keep = d.keep;
         save(s);
         if (added && done) done(s);
-      }, function () { clearTimeout(t); busy = false; });
+      }, function () { busy = false; });
   }
 
   // Empties this browser's history and the lamp's log.
   function clear(done) {
-    fetch('/app/logtail?clear=1&since=999999999&_=' + Date.now())
+    fx('/app/logtail?clear=1&since=999999999&_=' + Date.now())
       .then(function (r) { return r.json(); })
       .then(function (d) {
-        save({ seq: d.seq - 1, boot: Date.now() - d.up, lines: [] });   // keeps the lamp's "logs: cleared" line
+        save({ seq: d.seq - 1, boot: Date.now() - d.up, keep: d.keep, lines: [] });   // keeps the lamp's "logs: cleared" line
         if (done) done(load());
       }, function () {});
   }
 
-  return { sync: sync, clear: clear, load: load };
+  return { sync: sync, clear: clear, load: load, MAX: MAX };
 })();
