@@ -1,7 +1,7 @@
 # Compile check for the WattVibe Berry scripts, with the native Berry built from this repo:
 #   make -C lib/libesp32/berry && lib/libesp32/berry/berry wattvibe/test/check.be [dir]
-# Compiles every .be file in dir (default: wattvibe). Fails on syntax errors and on names that
-# are neither declared in the file nor provided by Tasmota or another WattVibe file.
+# Compiles every .be file in dir (default: wattvibe), each on its own. Fails on syntax errors and
+# on names that are neither declared in the file nor provided by Tasmota or the WattVibe classes.
 import os
 import global
 
@@ -16,6 +16,11 @@ for f: os.listdir(dir)
   if size(f) > 3 && f[-3..] == ".be"  files.push(f)  end
 end
 
+# Each file is compiled on its own: names that compiling one file declares (its top-level
+# imports, functions and variables) are removed again before the next file.
+var known = {}
+for name: global()  known[name] = true  end
+
 var failed = 0
 for f: files
   try
@@ -24,6 +29,9 @@ for f: files
   except .. as e, m
     print("FAIL  " + f + ": " + str(m))
     failed += 1
+  end
+  for name: global()
+    if !known.contains(name)  global.undef(name)  end
   end
 end
 print(str(size(files)) + " files, " + str(failed) + " failed")

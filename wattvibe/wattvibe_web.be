@@ -1,5 +1,6 @@
 import webserver
 import json
+import string
 
 class WebHandler
 	static PAGE_FILE  = "/wattvibe_page.html"
