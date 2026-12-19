@@ -96,14 +96,14 @@ bool OtaUrlServesFirmware(const char *url) {
   int code = http.GET();
   int len = http.getSize();
   int first = -1;
-  if ((200 == code) && (len > 0)) {
-    WiFiClient *stream = http.getStreamPtr();
-    if (stream) {
+  WiFiClient *stream = (code > 0) ? http.getStreamPtr() : nullptr;
+  if (stream) {
+    if ((200 == code) && (len > 0)) {
       uint32_t start = millis();
       while (!stream->available() && stream->connected() && (millis() - start < 5000)) { delay(10); }
       first = stream->read();
-      stream->stop();                                   // close without reading the rest of the file
     }
+    stream->stop();                                     // close without reading the rest of the answer
   }
   http.end();
   bool found = (0xE9 == first);
