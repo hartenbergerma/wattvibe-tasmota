@@ -1,5 +1,25 @@
 # Changelog
 
+## v0.3.1 - 2026-12-19
+
+**Install and update**:
+[docs/install.md](https://github.com/hartenbergerma/wattvibe-tasmota/blob/main/docs/install.md).
+
+Fixes:
+
+- Firmware Upgrade by OTA Url: the lamp checks the url first and keeps running WattVibe if it
+  gets no firmware there, instead of stopping in safeboot (#2).
+- Zone colors come from the RGB channels, white included: zone 0's color and brightness now
+  apply while a device is connected. Color Temp changes the lamp only while no device is connected.
+- A rower at rest (pace 0) shows zone 0.
+- Saving zone colors shows the current zone's new color at once.
+- Zone Colors → Reset on the page sets the lamp's default colors.
+
+Development:
+
+- Tests for the scripts and pages; CI runs them.
+- `flash.sh` also works on a lamp that is in safeboot already.
+
 ## v0.3.0 - 2026-12-18
 
 First public release.
