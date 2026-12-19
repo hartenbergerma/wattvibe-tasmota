@@ -15,7 +15,7 @@ The WattVibe app: these files run on the lamp's file system. The firmware build 
 | `wattvibe_settings.txt` | Tasmota commands: the firmware's defaults, applied on install and by `deploy.sh` |
 | `deploy.sh` | Uploads the scripts and pages to a lamp and applies the settings |
 | `flash.sh` | Uploads a firmware through the safeboot partition |
-| `test/check.be` | Compile check for the Berry scripts |
+| `test/` | Compile check and tests ([development.md](../docs/development.md#checks-and-tests)) |
 
 Installation: [docs/install.md](../docs/install.md). Usage: [docs/usage.md](../docs/usage.md).
 Development: [docs/development.md](../docs/development.md).

@@ -4,8 +4,7 @@
 
 | Path | Contents |
 |---|---|
-| `wattvibe/` | Everything that runs on the lamp's file system: Berry scripts, web pages, settings, and the `deploy.sh` / `flash.sh` tools |
-| `wattvibe/test/check.be` | Compile check for the Berry scripts |
+| `wattvibe/` | The lamp's files, the `deploy.sh` / `flash.sh` tools and the tests ([file list](../wattvibe/README.md)) |
 | `pio-tools/wattvibe_embed.py` | Build step that packs the lamp files into the firmware |
 | `platformio_override.ini` | The WattVibe build environment `tasmota32c3-bluetooth` |
 | `tasmota/user_config_override.h` | WattVibe defaults: lamp template, hostname, trimmed drivers |
@@ -44,20 +43,30 @@ with different WattVibe files.
 `wattvibe/flash.sh <firmware.bin> [host]` uploads a firmware through Tasmota's safeboot
 partition, for lamps whose Firmware Upgrade page hangs.
 
-## Berry compile check
+## Checks and tests
+
+Requirements: Node.js, and the native Berry built from this repository:
 
 ```sh
 make -C lib/libesp32/berry
 lib/libesp32/berry/berry wattvibe/test/check.be
+lib/libesp32/berry/berry wattvibe/test/driver.be
+node wattvibe/test/pages.js
 ```
 
-It compiles every `.be` file in `wattvibe/` with the native Berry built from this repository and
-reports syntax errors and undeclared names. CI runs it on every push.
+- `check.be` compiles every `.be` file in `wattvibe/` and reports syntax errors and undeclared
+  names.
+- `driver.be` tests `wattvibe.be`, `wattvibe_light.be` and `wattvibe_web.be` with mock Tasmota
+  modules (`test/mock/`).
+- `pages.js` tests the WattVibe page and the log page with a fake browser and lamp; the lamp's
+  `/app/defaults` answer comes from `driver.be`.
+
+CI runs all three on every push.
 
 ## CI and releases
 
-[`.github/workflows/firmware.yml`](../.github/workflows/firmware.yml) runs the compile check and
-builds the firmware on every push to `main` and on pull requests; the firmware files are
+[`.github/workflows/firmware.yml`](../.github/workflows/firmware.yml) runs the checks and tests
+and builds the firmware on every push to `main` and on pull requests; the firmware files are
 attached to the run as an artifact.
 
 To publish a release:
