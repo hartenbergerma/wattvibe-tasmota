@@ -1,7 +1,7 @@
 # wattvibe/
 
-The WattVibe app: these files run on the lamp's file system. The firmware build packs them in
-(list: `custom_files_upload` in [`platformio_override.ini`](../platformio_override.ini)).
+The WattVibe app: these files run on the lamp's file system. The firmware carries them
+([firmware build](../docs/architecture.md#firmware-build)).
 
 | File | Contents |
 |---|---|

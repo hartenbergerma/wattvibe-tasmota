@@ -7,7 +7,7 @@
 | `wattvibe/` | The lamp's files, the `deploy.sh` / `flash.sh` tools and the tests ([file list](../wattvibe/README.md)) |
 | `pio-tools/wattvibe_embed.py` | Build step that packs the lamp files into the firmware |
 | `platformio_override.ini` | The WattVibe build environment `tasmota32c3-bluetooth` |
-| `tasmota/user_config_override.h` | WattVibe defaults: lamp template, hostname, trimmed drivers |
+| `tasmota/user_config_override.h` | WattVibe build options: lamp template, trimmed drivers, settings defaults |
 | `tasmota/`, `lib/`, … | Tasmota, with the changes listed in [architecture.md](architecture.md#changes-to-tasmota) |
 | `docs/` | This documentation |
 
@@ -24,10 +24,10 @@ This builds the `tasmota32c3-bluetooth` environment. The output is in `build_out
 - `tasmota32c3-bluetooth.bin`: for Firmware Upgrade on the lamp
 - `tasmota32c3-bluetooth.factory.bin`: full image for serial flashing at offset 0
 
-The build packs the files listed in `custom_files_upload` (`platformio_override.ini`) and the
-commands in `wattvibe/wattvibe_settings.txt` into the firmware. A new lamp file goes into that
-list. A new command in `wattvibe_settings.txt` needs an entry in `FIRMWARE_DEFAULTS`
-(`pio-tools/wattvibe_embed.py`).
+A new lamp file goes into `custom_files_upload` (`platformio_override.ini`). A new command in
+`wattvibe/wattvibe_settings.txt` needs an entry in `FIRMWARE_DEFAULTS`
+(`pio-tools/wattvibe_embed.py`). How the build uses them:
+[architecture.md](architecture.md#firmware-build).
 
 ## Trying script changes on a lamp
 
@@ -39,9 +39,6 @@ wattvibe/deploy.sh <IP>
 `deploy.sh` uploads all `.be`, `.html` and `.js` files in `wattvibe/`, applies
 `wattvibe_settings.txt` and restarts the lamp. The uploaded files stay until the next firmware
 with different WattVibe files.
-
-`wattvibe/flash.sh <firmware.bin> [host]` uploads a firmware through Tasmota's safeboot
-partition, for lamps whose Firmware Upgrade page hangs.
 
 ## Checks and tests
 

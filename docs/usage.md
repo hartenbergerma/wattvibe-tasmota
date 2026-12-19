@@ -41,8 +41,8 @@ Default zones:
 
 - `http://wattvibe/`: the WattVibe page.
 - `http://wattvibe/tasmota`: Tasmota's menu (danger zone).
-- `http://wattvibe/app/logs`: debug logs. While a WattVibe page is open, the browser keeps the
-  log (up to 3000 lines, also across lamp restarts); Download saves it as a text file.
+- `http://wattvibe/app/logs`: debug logs, collected by the browser while a WattVibe page is open;
+  Download saves them as a text file.
 
 <p align="center">
   <img src="images/logs.png" width="600" alt="Debug log page with download button and log lines">
