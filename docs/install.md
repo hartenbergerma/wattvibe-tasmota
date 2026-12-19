@@ -6,15 +6,12 @@ The lamp and the fitness devices WattVibe works with: [Hardware](../README.md#ha
 
 For a lamp with the vendor's Tasmota, connected to your WiFi.
 
-1. Find the lamp's IP address in the router's device list.
-2. Open `http://<IP>/` (the vendor's Tasmota) → Firmware Upgrade, then one of:
-   - Use web server: replace the OTA Url with
-     `https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest/download/wattvibe.bin`,
-     Start upgrade. The lamp downloads the newest release from GitHub.
-   - Use file upload: download `wattvibe-vX.Y.Z.bin` from the
-     [latest release](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest), choose
-     it, Start upgrade.
-3. Wait one to two minutes. The lamp restarts a few times and is then at `http://wattvibe/`.
+1. Download `wattvibe-vX.Y.Z.bin` from the
+   [latest release](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest).
+2. Find the lamp's IP address in the router's device list.
+3. Open `http://<IP>/` (the vendor's Tasmota) → Firmware Upgrade → Use file upload: choose
+   `wattvibe-vX.Y.Z.bin`, Start upgrade.
+4. Wait one to two minutes. The lamp restarts a few times and is then at `http://wattvibe/`.
 
 If the upgrade page hangs: close it, power-cycle the lamp once, then run
 `wattvibe/flash.sh wattvibe-vX.Y.Z.bin <IP>` from a clone of this repository.

@@ -14,6 +14,3 @@
 ## Known issues
 
 - Check the "not all channels at 100 %" requirement.
-- First installation by OTA Url from the vendor's Tasmota: if the lamp cannot download the
-  firmware (no internet, no release), it stays in safeboot, because the vendor's firmware does not
-  check the url before the switch. A file upload on the safeboot page installs WattVibe.
