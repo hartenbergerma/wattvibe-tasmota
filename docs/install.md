@@ -47,8 +47,8 @@ A reset by 7 quick power cycles also clears the WiFi; then connect it as above.
 
 For a lamp with WattVibe: `http://wattvibe/tasmota` → Firmware Upgrade, then one of:
 
-- Use web server: Start upgrade. The OTA Url field already has the WattVibe address. If the lamp
-  does not restart, it got no firmware from the OTA Url (Tools → Console:
+- Use web server: the OTA Url field already has the WattVibe address; click Start upgrade. If the
+  lamp does not restart, it got no firmware from the OTA Url (Tools → Console:
   `OTA: No firmware at …`) and keeps the installed version.
 - Use file upload: choose the new `wattvibe-vX.Y.Z.bin`, Start upgrade.
 
