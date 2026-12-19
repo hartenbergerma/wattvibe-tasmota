@@ -103,6 +103,7 @@ class WattVibeDriver
 		if self.device_kind < 0 || self.device_kind > 2  self.device_kind = 0  end
 
 		self.light = LightController(self._stored_num("bri"), self._stored_num("ct"))
+		self.light.equalize = persist.find("wattvibe_eq", self.light.equalize) ? true : false
 		self.web   = WebHandler(self)
 		self.web.ensure_handlers()
 		self.apply_saved_thresholds()
@@ -286,7 +287,8 @@ class WattVibeDriver
 	# evaluate them. Live light updates are blocked via preview_active until done.
 	# A fresh click always restarts cleanly (cancels any in-flight cycle), and a
 	# generation guard + watchdog (every_second) guarantee it can never get stuck.
-	def start_preview(colors)
+	# eq: equal brightness for the preview (true/false), nil = the saved setting.
+	def start_preview(colors, eq)
 		if size(colors) != 6  return  end
 		self.preview_gen += 1                    # invalidate pending step callbacks
 		try  tasmota.remove_timer(self.preview_timer_id)  except ..  end
@@ -294,7 +296,7 @@ class WattVibeDriver
 		self.preview_idx        = 0
 		self.preview_active      = true
 		self.preview_started_ms = tasmota.millis()
-		self.light.set_preview_target(colors)
+		self.light.set_preview_target(colors, eq)
 		self.add_log("color preview started")
 		self._preview_step(self.preview_gen)
 	end
@@ -718,6 +720,16 @@ class WattVibeDriver
 		self._store_num("bri", n)
 	end
 
+	# Equal perceived brightness of the zone colors: v "1" on, "0" off (persist wattvibe_eq).
+	# Applies live.
+	def set_equalize(v)
+		var on = int(v) != 0
+		self._log_change("equal brightness", self.light.equalize ? "on" : "off", on ? "on" : "off", "")
+		self.light.set_equalize(on)
+		persist.wattvibe_eq = on
+		self.save_settings()
+	end
+
 	# Default white color temperature in mireds (NUM_SETTINGS "ct").
 	# Only affects the light shown when no device is connected.
 	def set_ct(v)
@@ -873,6 +885,7 @@ class WattVibeDriver
 			"zone_colors":  self.light.zone_colors,
 			"brightness":   self.light.master_bri,
 			"default_ct":   self.light.default_ct,
+			"equalize":     self.light.equalize,
 			"preview_active": self.preview_active,
 			"version":      self.VERSION
 		}
@@ -888,6 +901,7 @@ class WattVibeDriver
 		end
 		return {
 			"zone_colors": self.light.DEFAULT_ZONE_COLORS,
+			"equalize":    self.light.DEFAULT_EQUALIZE,
 			"zones":       self.light.DEFAULT_THRESHOLDS,
 			"zone_names":  self.light.ZONE_NAMES,
 			"limits":      limits

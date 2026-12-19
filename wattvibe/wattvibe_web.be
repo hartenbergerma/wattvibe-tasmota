@@ -110,6 +110,7 @@ class WebHandler
 		if webserver.has_arg("pace2k")     d.set_pace_2k(webserver.arg("pace2k"))       end
 		if webserver.has_arg("bri")        d.set_brightness(webserver.arg("bri"))       end
 		if webserver.has_arg("ct")         d.set_ct(webserver.arg("ct"))                end
+		if webserver.has_arg("eq")         d.set_equalize(webserver.arg("eq"))          end
 		if webserver.has_arg("restart")    d.do_restart()                              end
 		if webserver.has_arg("kind") && !webserver.has_arg("mac")
 			d.set_device_kind(int(webserver.arg("kind")))
@@ -133,9 +134,10 @@ class WebHandler
 			if c != nil  d.set_zone_colors(c)  end
 		end
 		if webserver.has_arg("preview")
-			# Cycles once through the colors for evaluation
+			# Cycles once through the colors for evaluation; peq=1|0: equal brightness for it
 			var c = d.colors_from_str(webserver.arg("preview"))
-			if c != nil  d.start_preview(c)  end
+			var eq = webserver.has_arg("peq") ? int(webserver.arg("peq")) != 0 : nil
+			if c != nil  d.start_preview(c, eq)  end
 		end
 	end
 

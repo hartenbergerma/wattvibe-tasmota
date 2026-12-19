@@ -21,10 +21,11 @@ Wattvibe has been tested with the following devices:
 - **FTP** (bike), **Max HR** (heart-rate monitor) or **2k pace** (rower, your 500 m split at
   2000 m race pace in seconds, e.g. 130 = 2:10 /500 m): the reference for the zones.
 - **Zones**: the upper limit of each zone, in % of the reference.
-- **Brightness**: the lamp's brightness. All zone colors are shown at the same perceived
-  brightness.
+- **Brightness**: the lamp's brightness.
 - **Color Temp**: the white the lamp shows while no device is connected.
 - **Zone Colors**: one color per zone. Preview colors shows each one on the lamp for a moment.
+  Equal brightness on: all zone colors at the same perceived brightness; off (default): each at
+  full brightness.
 
 Default zones:
 

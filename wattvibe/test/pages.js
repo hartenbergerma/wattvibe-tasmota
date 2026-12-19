@@ -18,7 +18,7 @@ const tick = () => new Promise(r => setTimeout(r, 20));
 // Loads a page's script with wattvibe_log.js. lamp.answer(path) gives the JSON for a request, or an
 // Error for a lamp that does not answer. The page's globals are properties of the returned context.
 function open(file, lamp) {
-  lamp.calls = []; lamp.intervals = 0;
+  lamp.calls = []; lamp.urls = []; lamp.intervals = 0;
   const els = {};
   const el = id => els[id] || (els[id] = { id, value: '', textContent: '', innerHTML: '', disabled: false,
     style: {}, dataset: {}, firstChild: null, scrollHeight: 0, scrollTop: 0, clientHeight: 0,
@@ -32,7 +32,7 @@ function open(file, lamp) {
     setInterval: () => { lamp.intervals++; return 0; },
     fetch: u => {
       const p = u.split('?')[0], a = lamp.answer(p);
-      lamp.calls.push(p);
+      lamp.calls.push(p); lamp.urls.push(u);
       if (a instanceof Error) return Promise.reject(a);
       return Promise.resolve({ ok: true, json: () => Promise.resolve(JSON.parse(JSON.stringify(a))) });
     },
@@ -95,7 +95,27 @@ async function mainPage() {
   check('preview: follows preview_active', el('zc-prev').disabled === true);
   status.preview_active = false;
 
-  // 5. No answer to /app/defaults at start: polling anyway, limits with a later poll
+  // 5. Equal brightness button in the color editor: the lamp's setting when it opens; a click
+  // changes only the editor; Preview shows it, Save sends it, Cancel drops it, Reset: the default
+  const sent = k => lamp.urls.filter(u => u.startsWith('/app/cmd?' + k + '='));
+  status.equalize = true; p.poll(); await tick();
+  p.ozc(); await tick();
+  check('equal brightness: lamp setting on open', el('eq').textContent === 'Equal brightness: on');
+  lamp.urls = [];
+  p.seq(); p.poll(); await tick();
+  check('equal brightness: click changes the editor only', el('eq').textContent === 'Equal brightness: off' && sent('eq').length === 0);
+  p.prevAt = 0; p.previewColors(); await tick();
+  check('equal brightness: preview with it', sent('preview').length === 1 && sent('preview')[0].endsWith('&peq=0'));
+  el('zc').style.display = 'none'; p.ozc(); await tick();
+  check('equal brightness: Cancel drops it', el('eq').textContent === 'Equal brightness: on');
+  p.resetColors(); await tick();
+  check('equal brightness: Reset sets the default', el('eq').textContent === 'Equal brightness: ' + (DEFAULTS.equalize ? 'on' : 'off'));
+  p.seq(); p.saveColors(); await tick();
+  check('equal brightness: Save sends it', sent('eq').length === 1 && sent('eq')[0] === '/app/cmd?eq=' + (DEFAULTS.equalize ? 0 : 1) && sent('zcolors').length === 1);
+  delete status.equalize; p.poll(); await tick(); p.ozc(); await tick();
+  check('equal brightness: off without the status key', el('eq').textContent === 'Equal brightness: off');
+
+  // 6. No answer to /app/defaults at start: polling anyway, limits with a later poll
   defaultsDown = true;
   ({ p, el } = open('wattvibe_page.html', lamp));
   await tick();

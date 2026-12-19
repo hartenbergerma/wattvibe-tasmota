@@ -19,6 +19,8 @@ class LightController
 		[0,   255]    # Max:       red
 	]
 
+	static DEFAULT_EQUALIZE = false   # equal perceived brightness of the zone colors
+
 	# Default zone upper-bound thresholds per device kind (ratio to the reference value):
 	# bike: power / FTP; rower: 2k pace / current pace (inverted, so higher = faster = harder);
 	# heart rate: HR / max HR
@@ -33,11 +35,13 @@ class LightController
 	var last_power
 	var default_ct      # mireds for CT/white mode (shown when no device is connected)
 	var master_bri      # user master brightness 0..100
+	var equalize        # true: zone colors at equal perceived brightness; false: all at master_bri
 	var lum_target      # min relative luminance across zone colors (equalization target)
 	var lum_preview     # temp equalization target while previewing unsaved colors (nil = inactive)
+	var eq_preview      # equalize while previewing (nil = equalize)
 	var last_hue        # last applied hue   (remembered for re-render on brightness change)
 	var last_sat        # last applied sat; nil = nothing shown yet
-	var last_eq         # whether the current color is equalized (zone) or plain (default white)
+	var last_eq         # whether the current color is a zone color (true) or the default white
 
 	# bri: master brightness 0..100, ct: default white in mireds (WattVibeDriver.NUM_SETTINGS)
 	def init(bri, ct)
@@ -48,10 +52,12 @@ class LightController
 		self.last_power = nil
 		self.default_ct = ct
 		self.master_bri = bri
+		self.equalize   = self.DEFAULT_EQUALIZE
 		self.last_hue   = 0
 		self.last_sat   = nil
 		self.last_eq    = false
 		self.lum_preview = nil
+		self.eq_preview  = nil
 		self.recompute_lum()
 	end
 
@@ -115,20 +121,25 @@ class LightController
 
 	# While previewing a set of (possibly unsaved) colors, equalize against that set
 	# instead of the saved zone colors, so each preview step looks like the real zone.
-	def set_preview_target(colors)
+	# eq: the (possibly unsaved) equalize setting for the preview; nil = equalize.
+	def set_preview_target(colors, eq)
 		self.lum_preview = self.min_lum(colors)
+		self.eq_preview  = eq
 	end
 
 	def clear_preview_target()
 		self.lum_preview = nil
+		self.eq_preview  = nil
 	end
 
-	# Brightness 0..255 for an equalized zone color: master scaled so that this
-	# color's luminance matches the dimmest zone's luminance.
+	# Brightness 0..255 for a zone color: master scaled so that this color's luminance
+	# matches the dimmest zone's luminance; with equalize off, the master brightness.
 	def bri_for(hue, sat)
+		var base  = self.master_bri * 2.55
+		var eq    = (self.eq_preview != nil) ? self.eq_preview : self.equalize
+		if !eq  return int(base + 0.5)  end
 		var target = self.lum_target
 		if self.lum_preview != nil  target = self.lum_preview  end
-		var base  = self.master_bri * 2.55
 		var l     = self.lum_for(hue, sat)
 		if l < 0.0001  l = 0.0001  end
 		var scale = target / l
@@ -139,7 +150,7 @@ class LightController
 		return b
 	end
 
-	# Apply a color. eq=true → equalized zone brightness; eq=false → plain master brightness.
+	# Apply a color. eq=true → zone color at bri_for; eq=false → default white at master brightness.
 	def _apply(hue, sat, eq)
 		self.last_hue = hue
 		self.last_sat = sat
@@ -161,7 +172,7 @@ class LightController
 		self.last_power = true
 	end
 
-	# Zone color while a device is connected: equalized perceived brightness
+	# Zone color while a device is connected, at bri_for
 	def set_color(hue, sat)
 		self._apply(hue, sat, true)
 	end
@@ -177,6 +188,14 @@ class LightController
 		self.master_bri = n
 		if self.last_sat != nil
 			self._apply(self.last_hue, self.last_sat, self.last_eq)
+		end
+	end
+
+	# Equal perceived brightness of the zone colors on or off; re-applies a shown zone color
+	def set_equalize(on)
+		self.equalize = on
+		if self.last_sat != nil && self.last_eq
+			self._apply(self.last_hue, self.last_sat, true)
 		end
 	end
 

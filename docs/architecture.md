@@ -94,11 +94,13 @@ The lamp keeps the last 60 log lines. The WattVibe pages copy new lines into the
   zone 0.
 - **Equal perceived brightness**: each zone color is dimmed to the perceived luminance of the
   dimmest zone color, so changing zones does not look brighter or dimmer. The master brightness
-  scales all of them.
+  scales all of them. Off by default (`/app/cmd?eq=1|0`, stored as `wattvibe_eq`): every zone
+  color is then shown at the master brightness.
 - **White**: zone colors, white included, come from the RGB LEDs. The white LEDs, at the chosen
   color temperature and the master brightness, light the lamp while no device is connected.
 - **Saving zone colors** shows the current zone's new color at once.
-- **Preview**: steps once through a set of (unsaved) colors, equalized against that set.
+- **Preview**: steps once through a set of (unsaved) colors, equalized against that set;
+  `peq=1|0` gives it the (unsaved) Equal brightness setting.
 
 ## `WebHandler` (`wattvibe_web.be`)
 
