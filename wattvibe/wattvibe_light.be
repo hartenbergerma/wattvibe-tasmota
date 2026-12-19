@@ -11,7 +11,7 @@ class LightController
 	]
 	# Six zones, same colors for all device kinds
 	static DEFAULT_ZONE_COLORS = [
-		[0,   0  ],   # Recovery:  white (RGB channels, like every zone color)
+		[30,  90 ],   # Recovery:  white (warm tint: R = G = B looks blue on the RGB LEDs)
 		[210, 255],   # Endurance: blue
 		[120, 255],   # Tempo:     green
 		[45,  255],   # Threshold: yellow
