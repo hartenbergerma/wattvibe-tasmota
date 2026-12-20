@@ -34,13 +34,15 @@ WattVibe allows your Tasmota lightbulb to act as a workout intensity indicator. 
 
 ## Getting Started
 
-If your light does not yet have WattVibe installed, follow the [Installation](docs/install.md#installation) instructions first.
-Then continue with the [setup](docs/install.md#setup).
+First connect your light to your WiFi: [WiFi setup](docs/install.md#wifi-setup).
+If it does not yet have WattVibe installed, continue with the [Installation](docs/install.md#installation).
 After that, you can start to [use WattVibe](docs/usage.md), or [update](docs/install.md#update) it to the newest version.
+
+**New router, WiFi name or password?** Connect the light again: [WiFi setup](docs/install.md#wifi-setup).
 
 ## Documentation
 
-- [Installation, Setup, and Update](docs/install.md)
+- [WiFi Setup, Installation, and Update](docs/install.md)
 - [Using WattVibe](docs/usage.md): connecting a device, settings, pages
 - [How it works](docs/architecture.md), including the changes to Tasmota
 - [Development](docs/development.md): building, deploying scripts, releases, updating Tasmota

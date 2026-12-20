@@ -1,8 +1,8 @@
 # Using WattVibe
 
-Installing WattVibe and connecting the lamp to your WiFi: [Installation, Setup, and Update](install.md).
+To connect the lamp to your WiFi and install WattVibe follow the steps in [WiFi Setup, Installation, and Update](install.md).
 
-## Connecting a device
+## Connecting a training device
 
 1. Open `http://wattvibe/` on a phone or computer in the same WiFi.
 2. Switch the trainer, rower or heart-rate monitor on.

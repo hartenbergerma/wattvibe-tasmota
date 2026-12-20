@@ -18,24 +18,25 @@ flowchart LR
 ## Start-up: `autoexec.be`
 
 The ESP32-C3 has one 2.4 GHz radio for WiFi and Bluetooth. Tasmota's WiFi setup portal (its own
-access point) barely works while Bluetooth is on, so `autoexec.be` keeps Bluetooth
-(`SetOption115`) on only while the lamp is on a WiFi network:
+access point) barely works while Bluetooth is on. Tasmota opens the portal itself when no WiFi is
+set: on a new lamp and after a reset by 7 quick power cycles, both with Bluetooth
+(`SetOption115`) off, its firmware default. `autoexec.be`:
 
-| WiFi | Bluetooth | Lamp | Action |
+| Bluetooth | WiFi | Lamp | Action |
 |---|---|---|---|
-| joined | off | orange | switch Bluetooth on, restart |
-| joined | on | green | load the WattVibe scripts |
-| none after 45 s | on | purple | switch Bluetooth off, restart |
-| none after 45 s | off | red | open the setup portal (`WifiConfig 2`), unless it is already open |
+| off | setup portal open | red | wait for a WiFi saved in the portal |
+| off | joined | orange | `WifiConfig 4`, switch Bluetooth on, restart |
+| on | any | green | load the WattVibe scripts |
 
 "Joined" means the station interface has an address from the router (`tasmota.wifi()['ip']`),
 checked every second until it does. `tasmota.wifi()['up']` and `tasmota.when_network_up` also
 count the portal's own address (192.168.4.1), so they report the network up while the portal is
-open. `WifiConfig 2` while the portal is open restarts the lamp. Tasmota opens the portal itself
-when no SSID is set, or with `WifiConfig 2` stored once the station retries fail.
+open.
 
-The stored WiFi fallback stays `WifiConfig 4` (keep retrying). With `WifiConfig 2` stored,
-every short WiFi dropout would open the portal for 3 minutes and then restart the lamp.
+Without WiFi the lamp keeps retrying (`WifiConfig 4`, the firmware default) and WattVibe keeps
+running on Bluetooth. While the portal tests new credentials, Tasmota holds `WifiConfig 2`; the
+orange step stores `WifiConfig 4` with its restart. With `WifiConfig 2` stored, every short WiFi
+dropout would open the portal for 3 minutes and then restart the lamp.
 
 ## `WattVibeDriver` (`wattvibe.be`)
 
