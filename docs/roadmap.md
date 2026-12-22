@@ -10,7 +10,3 @@
   - Power zone mode (default, as now).
   - Target power mode.
   - Target cadence mode (for trainers that send cadence).
-
-## Known issues
-
-- Check the "not all channels at 100 %" requirement.

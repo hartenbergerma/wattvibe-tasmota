@@ -46,7 +46,7 @@ After that, you can start to [use WattVibe](docs/usage.md), or [update](docs/ins
 - [Using WattVibe](docs/usage.md): connecting a device, settings, pages
 - [How it works](docs/architecture.md), including the changes to Tasmota
 - [Development](docs/development.md): building, deploying scripts, releases, updating Tasmota
-- [Roadmap and known issues](docs/roadmap.md)
+- [Roadmap](docs/roadmap.md)
 - [Changelog](docs/CHANGELOG.md)
 
 ## Firmware
