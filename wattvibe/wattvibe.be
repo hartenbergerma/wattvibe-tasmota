@@ -5,7 +5,7 @@ import persist
 import string
 
 class WattVibeDriver
-	static VERSION = "0.3.1"   # release version; the release tag is v + VERSION
+	static VERSION = "0.3.2"   # release version; the release tag is v + VERSION
 
 	# A connect attempt always reports back (success or failure) well within this time: NimBLE's
 	# 30 s connect timeout + 10 s + service discovery. No result means the BLE stack is wedged.

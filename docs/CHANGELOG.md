@@ -1,5 +1,28 @@
 # Changelog
 
+## v0.3.2 - 2026-12-22
+
+**Install and update**:
+[docs/install.md](https://github.com/hartenbergerma/wattvibe-tasmota/blob/main/docs/install.md).
+
+Changes:
+
+- WiFi setup: to connect the lamp to another WiFi, reset it by switching it off and on 7 times in
+  a row. It then turns red and opens the `wattvibe` setup network, without a time limit. The lamp
+  no longer opens it by itself when the WiFi is missing.
+- WattVibe also starts without WiFi: the light follows the training device while the router is
+  down.
+- Zone Colors → Equal brightness: switches the equal perceived brightness of the zone colors on or
+  off. It is now off by default.
+- Zone 0's default color is a warm white. A lamp with saved zone colors gets it by Zone Colors →
+  Reset → Save.
+- Links to the license, the source code and Tasmota at the bottom of the WattVibe page.
+
+Licenses:
+
+- `LICENSE.txt` and `THIRD_PARTY_NOTICES.txt` are part of each release.
+- The factory image contains the safeboot of a fixed Tasmota release (v16.1.0).
+
 ## v0.3.1 - 2026-12-19
 
 **Install and update**:
