@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+
 # WattVibe: packs the files listed in custom_files_upload and the settings from
 # wattvibe/wattvibe_settings.txt into tasmota/include/wattvibe_files.h.
 # With WATTVIBE_EMBED defined (user_config_override.h), xdrv_52_9_berry.ino writes them to the

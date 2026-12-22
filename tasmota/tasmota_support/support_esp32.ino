@@ -2,6 +2,7 @@
   support_esp32.ino - ESP32 specific support for Tasmota
 
   SPDX-FileCopyrightText: 2023 Theo Arends
+  Modified 2026-12 by Martin Hartenberger for WattVibe; changes are marked "WattVibe", list: docs/architecture.md
 
   SPDX-License-Identifier: GPL-3.0-only
 */

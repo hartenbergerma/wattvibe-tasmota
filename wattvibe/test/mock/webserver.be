@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Mock of Tasmota's webserver module for test/driver.be: handlers by path in webserver.routes,
 # request arguments from webserver.args, the answer's pieces in webserver.out.
 var webserver = module("webserver")

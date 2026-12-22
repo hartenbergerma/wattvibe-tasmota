@@ -2,6 +2,7 @@
   xsns_62_esp32_mi.h - MI-BLE-sensors via ESP32 support for Tasmota
 
   Copyright (C) 2021  Christian Baars and Theo Arends
+  Modified 2026-12 by Martin Hartenberger for WattVibe; changes are marked "WattVibe", list: docs/architecture.md
 
   This program is free software: you can redistribute it and/or modify
   it under the terms of the GNU General Public License as published by

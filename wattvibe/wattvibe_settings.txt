@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Tasmota settings for WattVibe, one command per line; lines starting with # are comments.
 # deploy.sh sends them on every deploy. A firmware with the WattVibe files built in
 # (pio-tools/wattvibe_embed.py) sends them once, when it installs its files on the lamp.

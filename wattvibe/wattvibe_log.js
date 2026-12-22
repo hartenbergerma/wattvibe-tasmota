@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Martin Hartenberger
+// SPDX-License-Identifier: GPL-3.0-only
+
 // WattVibe log collector, loaded by wattvibe_page.html and wattvibe_logs.html (served as /app/log.js).
 // The lamp keeps only its last LOG_LINES (wattvibe.be) log lines. While a WattVibe page is open, new
 // lines are copied into this browser's localStorage, where the history survives lamp restarts and

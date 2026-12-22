@@ -1,3 +1,6 @@
+// Copyright (C) 2026 Martin Hartenberger
+// SPDX-License-Identifier: GPL-3.0-only
+
 // Tests for the WattVibe page (wattvibe_page.html) and the log page (wattvibe_logs.html), each with
 // wattvibe_log.js, in Node with a fake DOM and a fake lamp:
 //   node wattvibe/test/pages.js

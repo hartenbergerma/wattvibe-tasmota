@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Compile check for the WattVibe Berry scripts, with the native Berry built from this repo:
 #   make -C lib/libesp32/berry && lib/libesp32/berry/berry wattvibe/test/check.be [dir]
 # Compiles every .be file in dir (default: wattvibe), each on its own. Fails on syntax errors and

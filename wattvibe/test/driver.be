@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Tests for wattvibe.be, wattvibe_light.be and wattvibe_web.be, with the native Berry built from this
 # repo and the mock Tasmota modules in test/mock:
 #   lib/libesp32/berry/berry wattvibe/test/driver.be [dir]

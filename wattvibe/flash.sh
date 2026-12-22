@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+#
 # Usage: flash.sh <firmware.bin> [host]   (default host: wattvibe)
 # Flashes a Tasmota firmware through the lamp's safeboot partition.
 # BLE is switched off first (SetOption115 0), then the lamp is sent to safeboot before the restart

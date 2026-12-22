@@ -1,4 +1,7 @@
 #!/bin/bash
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+#
 # Usage: deploy.sh [host]   (default: wattvibe)
 # Uploads all .be, .html and .js files in this folder, then applies the WattVibe settings and restarts the lamp.
 HOST="${1:-wattvibe}"

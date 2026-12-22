@@ -79,8 +79,13 @@ To publish a release:
 
 The tag build checks that the tag matches `VERSION` and that the changelog has the section, then
 creates the GitHub release with `wattvibe-v0.4.0.bin`, `wattvibe-v0.4.0.factory.bin`,
-`wattvibe.bin` (a copy of `wattvibe-v0.4.0.bin` for the OTA Url) and `sha256sums.txt`, with the
-changelog section as release notes.
+`wattvibe.bin` (a copy of `wattvibe-v0.4.0.bin` for the OTA Url), `LICENSE.txt`,
+`THIRD_PARTY_NOTICES.txt` and `sha256sums.txt`, with the changelog section and the source links as
+release notes.
+
+The factory image contains the safeboot of the Tasmota release set by `SAFEBOOT_TAG` and
+`SAFEBOOT_SHA256` in `firmware.yml`. A library added to the firmware needs an entry in
+[THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt).
 
 ## Updating Tasmota
 

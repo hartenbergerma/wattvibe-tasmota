@@ -1,3 +1,4 @@
+// Modified 2026-12 by Martin Hartenberger for WattVibe; changes are marked WattVibe, list: docs/architecture.md
 const char HTTP_HEAD_LAST_SCRIPT32[] PROGMEM =
   "function jd(){"                        // Add label name='' based on provided id=''
     "var t=0,i=document.querySelectorAll('input,button,textarea,select');"

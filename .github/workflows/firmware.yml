@@ -17,6 +17,9 @@ concurrency:
 
 env:
   ENV_NAME: tasmota32c3-bluetooth
+  # Tasmota release whose safeboot goes into the factory image; change both together.
+  SAFEBOOT_TAG: v16.1.0
+  SAFEBOOT_SHA256: b6cf4514a99fc878790e6a4a06316c48f3621a94afd8adbd51f9d440f855a0eb
 
 jobs:
   build:
@@ -79,6 +82,13 @@ jobs:
       - name: Add commit to the firmware version
         run: sed -i -e "s/TASMOTA_SHA_SHORT/TASMOTA_SHA_SHORT $(git rev-parse --short=7 HEAD)-/g" tasmota/include/tasmota_version.h
 
+      - name: Get the pinned safeboot
+        run: |
+          mkdir -p variants/tasmota
+          curl -fsSL --retry 3 -o variants/tasmota/tasmota32c3-safeboot.bin \
+            "https://github.com/arendst/Tasmota/releases/download/$SAFEBOOT_TAG/tasmota32c3-safeboot.bin"
+          echo "$SAFEBOOT_SHA256  variants/tasmota/tasmota32c3-safeboot.bin" | sha256sum -c
+
       - name: Build firmware
         env:
           PYTHONIOENCODING: utf-8
@@ -111,7 +121,15 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           awk -v h="## $TAG" 'index($0, h) == 1 {f = 1; next} /^## / {if (f) exit} f' docs/CHANGELOG.md > notes.md
+          cat >> notes.md <<EOF
+
+          **License and source**: GPL-3.0-only, see \`LICENSE.txt\` and \`THIRD_PARTY_NOTICES.txt\`.
+          Source of this release: https://github.com/$GITHUB_REPOSITORY/tree/$TAG.
+          The factory image also contains Tasmota's safeboot $SAFEBOOT_TAG, source:
+          https://github.com/arendst/Tasmota/tree/$SAFEBOOT_TAG.
+          EOF
           mkdir dist
+          cp LICENSE.txt THIRD_PARTY_NOTICES.txt dist/
           cp firmware/$ENV_NAME.bin dist/wattvibe-$TAG.bin
           cp firmware/$ENV_NAME.factory.bin dist/wattvibe-$TAG.factory.bin
           # Same file without the version: releases/latest/download/wattvibe.bin is a fixed OTA url.

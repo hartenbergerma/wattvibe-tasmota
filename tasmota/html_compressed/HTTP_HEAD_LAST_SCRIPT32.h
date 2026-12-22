@@ -1,6 +1,6 @@
 /////////////////////////////////////////////////////////////////////
 // compressed by tools/unishox/compress-html-uncompressed.py
-// input sha256: 953cba17e19cfd170cb9e1502ae4830e86e4a783ec3eda5c5882072983ab821a
+// input sha256: 029084ca0e8e310dad809869ae44b35d741b30c4e3292256a0e31a0fe8805a26
 /////////////////////////////////////////////////////////////////////
 
 const size_t HTTP_HEAD_LAST_SCRIPT32_SIZE = 986;    // compressed size 695 bytes

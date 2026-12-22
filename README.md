@@ -2,7 +2,7 @@
 
 [![Firmware](https://github.com/hartenbergerma/wattvibe-tasmota/actions/workflows/firmware.yml/badge.svg)](https://github.com/hartenbergerma/wattvibe-tasmota/actions/workflows/firmware.yml)
 [![Release](https://img.shields.io/github/v/release/hartenbergerma/wattvibe-tasmota)](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/badge/license-GPL--3.0-blue)](LICENSE.txt)
+[![License: GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-blue)](LICENSE.txt)
 
 WattVibe allows your Tasmota lightbulb to act as a workout intensity indicator. You can connect the bulb directly with your smart bike trainer, rower or heart-rate monitor via Bluetooth, allowing it to adjust to your metrics in real-time. Setup works via the browser of any device, and **everything runs locally on the bulb needing no app, cloud or hub.**
 
@@ -57,4 +57,5 @@ contributors. This repository is based on Tasmota's `development` branch. Tasmot
 
 ## License
 
-GPL-3.0, like Tasmota. See [LICENSE.txt](LICENSE.txt).
+GPL-3.0-only, like Tasmota. See [LICENSE.txt](LICENSE.txt). Licenses of the libraries in the
+firmware: [THIRD_PARTY_NOTICES.txt](THIRD_PARTY_NOTICES.txt).

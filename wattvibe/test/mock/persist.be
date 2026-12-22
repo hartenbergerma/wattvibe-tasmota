@@ -1,3 +1,6 @@
+# Copyright (C) 2026 Martin Hartenberger
+# SPDX-License-Identifier: GPL-3.0-only
+
 # Mock of Tasmota's persist module for test/driver.be: values in a map; save() only counts.
 var persist = module("persist")
 class PersistMock
