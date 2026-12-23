@@ -21,7 +21,7 @@ const tick = () => new Promise(r => setTimeout(r, 20));
 // Loads a page's script with wattvibe_log.js. lamp.answer(path) gives the JSON for a request, or an
 // Error for a lamp that does not answer. The page's globals are properties of the returned context.
 function open(file, lamp) {
-  lamp.calls = []; lamp.urls = []; lamp.intervals = 0;
+  lamp.calls = []; lamp.urls = []; lamp.intervals = 0; lamp.dots = null;
   const els = {};
   const el = id => els[id] || (els[id] = { id, value: '', textContent: '', innerHTML: '', disabled: false,
     style: {}, dataset: {}, firstChild: null, scrollHeight: 0, scrollTop: 0, clientHeight: 0,
@@ -32,7 +32,8 @@ function open(file, lamp) {
     localStorage: { s: {}, getItem(k) { return this.s[k] || null; }, setItem(k, v) { this.s[k] = v; } },
     AbortController: class { constructor() { this.signal = {}; } abort() {} },
     setTimeout, clearTimeout,
-    setInterval: () => { lamp.intervals++; return 0; },
+    // 2000 ms: the status poll (counted); 500 ms: the animated dots (run by the tests)
+    setInterval: (f, ms) => { if (ms === 500) lamp.dots = f; else lamp.intervals++; return 0; },
     fetch: u => {
       const p = u.split('?')[0], a = lamp.answer(p);
       lamp.calls.push(p); lamp.urls.push(u);
@@ -118,7 +119,37 @@ async function mainPage() {
   delete status.equalize; p.poll(); await tick(); p.ozc(); await tick();
   check('equal brightness: off without the status key', el('eq').textContent === 'Equal brightness: off');
 
-  // 6. No answer to /app/defaults at start: polling anyway, limits with a later poll
+  // 6. Status text: a trailing '...' is animated, and stands still while the lamp does not answer
+  const frames = n => Array.from({ length: n }, () => { lamp.dots(); return el('st').textContent; });
+  for (const s of ['scanning (about 10 s)', 'connecting', 'not connected, retrying']) {
+    status.status = s + '...'; p.poll(); await tick();
+    check('animated: ' + s, frames(6).sort().join('|') === ['.', '.', '..', '..', '...', '...'].map(x => s + x).join('|'));
+  }
+  p.off(true);
+  check('animation stands still: lamp not reachable', frames(3).every(t => t === 'not connected, retrying...'));
+  p.off(false);
+  status.status = 'connected (bike)'; p.poll(); await tick();
+  check('other status not animated', frames(3).every(t => t === 'connected (bike)'));
+  delete status.status;
+
+  // 7. Device list: 'Scanning…' only during a scan, also when it finds nothing
+  const devs = el('devs'), opts = [];
+  devs.appendChild = o => opts.push(o);
+  devs.removeChild = () => opts.shift();
+  Object.defineProperty(devs, 'firstChild', { get: () => opts[0] || null });
+  const list = async (scan, devices) => {
+    status.scan_active = scan; status.devices = devices; p.poll(); await tick();
+    return opts.map(o => o.textContent).join('|');
+  };
+  const bike = { mac: 'AABBCCDDEEFF', name: 'Trainer', type: 0, rssi: -60, kind: 0 };
+  check('device list: scanning', await list(true, []) === 'Scanning…');
+  check('device list: scan ended, nothing found', await list(false, []) === '-- scan first --');
+  await list(true, []);
+  check('device list: device found', await list(true, [bike]) === '-- select device --|Trainer (Bike)');
+  check('device list: kept after the scan', await list(false, [bike]) === '-- select device --|Trainer (Bike)');
+  delete status.scan_active; delete status.devices;
+
+  // 8. No answer to /app/defaults at start: polling anyway, limits with a later poll
   defaultsDown = true;
   ({ p, el } = open('wattvibe_page.html', lamp));
   await tick();

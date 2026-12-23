@@ -7,6 +7,8 @@ import string
 class WattVibeDriver
 	static VERSION = "0.3.2"   # release version; the release tag is v + VERSION
 
+	static SCAN_STATUS = "scanning (about 10 s)..."   # the scan itself takes 8 s
+
 	# A connect attempt always reports back (success or failure) well within this time: NimBLE's
 	# 30 s connect timeout + 10 s + service discovery. No result means the BLE stack is wedged.
 	static CONNECT_WATCHDOG_MS    = 120000
@@ -356,7 +358,7 @@ class WattVibeDriver
 			self.status = "not connected, retrying..."
 			self.auto_disconnected_at = tasmota.millis()
 		elif s == "scanning"
-			self.status = "scanning..."
+			self.status = self.SCAN_STATUS
 		end
 	end
 
@@ -851,8 +853,15 @@ class WattVibeDriver
 
 	def get_status_map()
 		var devs = []
-		var scan_active = false
-		if self.ble != nil
+		# A requested scan shows as scanning at once, although it only starts when the running connect
+		# or disconnect has ended (see start_scan()).
+		var scan_active = self.scan_pending
+		var status = self.status
+		if self.scan_pending
+			# The running connect attempt can take about 40 s (see CONNECT_WATCHDOG_MS), then the scan 8 s
+			status = (self.state == "connecting") ? "scanning (up to 60 s)..." : self.SCAN_STATUS
+		end
+		if self.ble != nil && !self.scan_pending
 			for mac: self.ble.scanned_order
 				var d = self.ble.scanned.find(mac)
 				if d != nil
@@ -863,7 +872,7 @@ class WattVibeDriver
 		end
 		var z = self.current_zone()
 		return {
-			"status":       self.status,
+			"status":       status,
 			"state":        self.state,
 			"connected":    self.state == "connected",
 			"connecting":   self.state == "connecting" || self.state == "auto_disconnected",

@@ -210,6 +210,22 @@ d.ble.scanned_order = ["A", "B"]
 d.on_scan_done()
 check("scan count: every listed device", d.status == "found 2 device(s)")
 
+# Scan while connecting: shown as scanning at once, started when the connect attempt has ended
+d.ble.scanned = {"A": {"mac": "A", "name": "Device 1", "type": 0, "rssi": -60, "kind": 0}}
+d.ble.scanned_order = ["A"]
+d._set_state("connecting")
+answer("/app/cmd", {"scan": "1"})
+st = json.load(answer("/app/status", {}))
+check("scan while connecting: deferred", d.state == "connecting" && d.scan_pending)
+check("scan while connecting: shown as scanning", st["status"] == "scanning (up to 60 s)..." && st["scan_active"] == true)
+check("scan while connecting: old device list hidden", size(st["devices"]) == 0)
+d.on_connect_failed(1)
+check("connect attempt ended: scan started", d.state == "scanning" && !d.scan_pending)
+check("scan running: shorter wait shown", json.load(answer("/app/status", {}))["status"] == "scanning (about 10 s)...")
+d.on_scan_done()
+st = json.load(answer("/app/status", {}))
+check("scan done: count shown", st["status"] == "found 1 device(s)" && size(st["devices"]) == 1)
+
 # the zone color log uses the zone names of the device kind
 d.device_kind = 2
 d.set_zone_colors([[0,0],[210,255],[120,255],[45,255],[18,255],[0,100]])
