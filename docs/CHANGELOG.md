@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.3.4 - 2026-12-23
+
+**Install and update**:
+[docs/install.md](https://github.com/hartenbergerma/wattvibe-tasmota/blob/main/docs/install.md).
+
+Changes:
 
 - **Firmware Upgrade** → **Use web server**: a page asks to wait and opens the WattVibe page when the update
   is finished, instead of showing the lamp's safeboot menu. It appears for updates started from this
