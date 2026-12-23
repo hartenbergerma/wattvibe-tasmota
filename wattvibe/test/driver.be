@@ -217,5 +217,24 @@ check("zone color log: heart rate names", string.find(d.logs[-1], "; Aerobic+ hu
 d.set_zone_colors([[9,9],[210,255],[120,255],[45,255],[18,255],[0,100]])
 check("zone color log: zone 0", string.find(d.logs[-1], "Rest white") >= 0)
 
+# --- 8. page routes, whichever comes first at boot: the driver or the web server (joined WiFi)
+var paths = ["/app", "/app/cmd", "/app/status", "/app/defaults", "/app/logs", "/app/log.js", "/app/logtail", "/tasmota"]
+def all_routes()
+  for p: paths
+    if !webserver.routes.contains(p)  return false  end
+  end
+  return true
+end
+webserver.routes = {}
+webserver.up = false
+d = global.WattVibeDriver()
+check("no web server yet: no routes", size(webserver.routes) == 0)
+webserver.up = true
+d.web_add_handler()   # Tasmota calls it when it creates the web server
+check("driver first: routes added with the web server", all_routes())
+webserver.routes = {}
+d = global.WattVibeDriver()
+check("web server first: routes added by the driver", all_routes())
+
 print(str(R[0]) + " checks, " + str(R[1]) + " failed")
 if R[1] > 0  os.exit(1)  end

@@ -936,7 +936,12 @@ class WattVibeDriver
 	# --- Tasmota driver interface ---
 
 	def web_add_main_button()  self.web.web_add_main_button()  end
-	def web_add_handler()      self.web.ensure_handlers()      end
+	# Tasmota calls this when it creates its web server, once the lamp has joined the WiFi. If the
+	# driver was loaded before that, webserver.on() did nothing: add the routes (again).
+	def web_add_handler()
+		self.web.handlers_added = false
+		self.web.ensure_handlers()
+	end
 
 	def every_50ms()
 		if self.ble != nil  self.ble.loop()  end
