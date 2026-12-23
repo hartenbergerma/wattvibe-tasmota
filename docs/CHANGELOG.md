@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- Fixed: when the connection dropped while it was being set up, the lamp stayed at "connecting..."
+  for 2 minutes and then restarted. It now tries again after 10 seconds.
+- Fixed: Connection → Scan while the lamp was connecting could lose the saved device without a scan.
+
 ## v0.3.4 - 2026-12-23
 
 **Install and update**:

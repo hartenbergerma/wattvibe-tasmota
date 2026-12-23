@@ -560,8 +560,7 @@ class WattVibeDriver
 			self.scan_pending = false
 			self.add_log("on_disconnected: starting deferred scan")
 			self._link_down()
-			self._set_state("scanning")
-			self.ble.start_scan()
+			self._begin_scan()
 			return
 		end
 		if self.state == "disconnecting" && retry
@@ -601,8 +600,7 @@ class WattVibeDriver
 		if self.scan_pending
 			self.scan_pending = false
 			self.add_log("on_connect_failed: starting deferred scan (err=" + str(error) + ")")
-			self._set_state("scanning")
-			self.ble.start_scan()
+			self._begin_scan()
 			return
 		end
 		self.add_log("on_connect_failed: error=" + str(error) + ", will auto-retry in 10s")
@@ -656,18 +654,9 @@ class WattVibeDriver
 			self.add_log("start_scan: already scanning, ignoring")
 			return
 		end
-		# Always clear the saved device immediately
-		self.add_log("scan: clearing saved device")
-		self.trainer_mac  = ""
-		self.trainer_name = ""
-		self.trainer_type = 0
-		persist.wattvibe_mac  = ""
-		persist.wattvibe_name = ""
-		persist.wattvibe_type = 0
 		if self.state == "disconnected" || self.state == "auto_disconnected"
 			# No active BLE operation — start immediately
-			self._set_state("scanning")
-			self.ble.start_scan()
+			self._begin_scan()
 		elif self.state == "disconnecting"
 			# Already disconnecting — don't send a second BLE.run(5); wait for the
 			# existing disconnect to complete and start scan from on_disconnected().
@@ -685,6 +674,20 @@ class WattVibeDriver
 			self.scan_pending = true
 			self._begin_disconnect()
 		end
+	end
+
+	# The saved device is cleared only here, not when a deferred scan is requested: if the lamp
+	# restarts before the scan starts, it still knows its device and connects to it again.
+	def _begin_scan()
+		self.add_log("scan: clearing saved device")
+		self.trainer_mac  = ""
+		self.trainer_name = ""
+		self.trainer_type = 0
+		persist.wattvibe_mac  = ""
+		persist.wattvibe_name = ""
+		persist.wattvibe_type = 0
+		self._set_state("scanning")
+		self.ble.start_scan()
 	end
 
 	def do_restart()

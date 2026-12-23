@@ -25,12 +25,13 @@ end
 tasmota = TasmotaMock()
 
 class DriverMock
-  var state, device_kind, power, hr, pace, logs
+  var state, device_kind, power, hr, pace, logs, failed
   def init() self.state = "connected" self.logs = [] end
   def add_log(m) self.logs.push(m) end
   def on_power(v) self.power = v end
   def on_hr(v) self.hr = v end
   def on_pace(v) self.pace = v end
+  def on_connect_failed(e) self.state = "auto_disconnected" self.failed = e end
 end
 
 compile(dir + "/wattvibe_ble.be", "file")()
@@ -154,6 +155,14 @@ notify(1, PM5, "102700" + "4710" + "18" + "FF")
 check("PM5 short packet", drv.pace == nil)
 notify(1, "Rower", "0C00" + "30" + "0A00" + "640000" + "7800")
 check("FTMS rower after a PM5", drv.pace == 120)
+
+# Link lost while it is being set up: the firmware sends the disconnect (op 5), then the failed
+# connect (op 3). Only the second one ends the attempt.
+drv.state = "connecting"
+h.conn_cb(574, 5, 0, 0)
+check("disconnect while connecting: ignored", drv.state == "connecting" && drv.failed == nil)
+h.conn_cb(1, 3, 0, 0)
+check("failed connect: reported to the driver", drv.state == "auto_disconnected" && drv.failed == 1)
 
 for l: drv.logs
   if string.find(l, "ERROR") >= 0  check(l, false)  end

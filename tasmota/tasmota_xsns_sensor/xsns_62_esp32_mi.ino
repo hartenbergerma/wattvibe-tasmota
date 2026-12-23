@@ -1459,6 +1459,12 @@ void MI32ConnectionTask(void *pvParameters){
     // NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_RANDOM,false); //seems to be important for i.e. xbox controller, hopefully not breaking other things
 #endif //CONFIG_IDF_TARGET_ESP32C3
     MI32.conCtx->error = MI32_CONN_NO_ERROR;
+    // WattVibe: the job this task was started for. Until its result is reported, a failure is reported
+    // under this operation: when the link drops while it is being set up, onDisconnect overwrites
+    // conCtx->operation with 5, which Berry ignores while connecting, so it waited for a result that
+    // never came.
+    const uint8_t _startOp = MI32.conCtx->operation;
+    bool _startOpReported = false;
     // WattVibe: the ring buffer is kept between connections; empty it (unless a server owns it)
     if (MI32.mode.connected == 0 && MI32.beServerCB == nullptr) MI32DrainRingBuffer();
     if (MI32ConnectActiveSensor()){
@@ -1474,7 +1480,7 @@ void MI32ConnectionTask(void *pvParameters){
           MI32Client = nullptr;  // WattVibe: deleted - the next attempt must not dereference it
           MI32.mode.willConnect = 0;
           MI32.conCtx->error = MI32_CONN_NO_CONNECT; // not connected
-          MI32PostConnEvent(MI32.conCtx->error, MI32.conCtx->operation); // WattVibe: error is set first now
+          MI32PostConnEvent(MI32.conCtx->error, _startOp); // WattVibe: error is set first now
           MI32StartTask(MI32_TASK_SCAN);
           vTaskDelay(100/ portTICK_PERIOD_MS);
           vTaskDelete( NULL );
@@ -1644,6 +1650,7 @@ void MI32ConnectionTask(void *pvParameters){
         // while it is ready, and they are copied into conCtx->buffer, which may hold this job's
         // result until Berry has read it.
         MI32PostConnEvent(MI32.conCtx->error, _jobOp);
+        _startOpReported = true;
         MI32.mode.readyForNextConnJob = 1;
       }
     }
@@ -1654,7 +1661,12 @@ void MI32ConnectionTask(void *pvParameters){
   }
   MI32.mode.connected = 0;
   MI32.mode.readyForNextConnJob = 1; // WattVibe: no job is running any more (op 5 left it at 0)
-  MI32PostConnEvent(MI32.conCtx->error, MI32.conCtx->operation);
+  if(_startOpReported || MI32.conCtx->oneOp){
+    MI32PostConnEvent(MI32.conCtx->error, MI32.conCtx->operation);
+  }
+  else{ // WattVibe: no link, or lost before the first job ran (see _startOp)
+    MI32PostConnEvent(MI32_CONN_NO_CONNECT, _startOp);
+  }
   // WattVibe: the ring buffer is no longer deleted here (it is emptied when the next connection
   // starts instead). disconnect() only starts closing the link: the NimBLE host task still delivers
   // notifications until it is down, and MI32notifyCB then wrote into the deleted buffer or passed

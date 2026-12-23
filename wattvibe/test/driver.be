@@ -213,14 +213,18 @@ check("scan count: every listed device", d.status == "found 2 device(s)")
 # Scan while connecting: shown as scanning at once, started when the connect attempt has ended
 d.ble.scanned = {"A": {"mac": "A", "name": "Device 1", "type": 0, "rssi": -60, "kind": 0}}
 d.ble.scanned_order = ["A"]
+d.trainer_mac = "EF3D96C6380C"
+persist.wattvibe_mac = d.trainer_mac
 d._set_state("connecting")
 answer("/app/cmd", {"scan": "1"})
 st = json.load(answer("/app/status", {}))
 check("scan while connecting: deferred", d.state == "connecting" && d.scan_pending)
 check("scan while connecting: shown as scanning", st["status"] == "scanning (up to 60 s)..." && st["scan_active"] == true)
 check("scan while connecting: old device list hidden", size(st["devices"]) == 0)
+check("scan while connecting: saved device kept until the scan starts", d.trainer_mac == "EF3D96C6380C" && persist.wattvibe_mac == "EF3D96C6380C")
 d.on_connect_failed(1)
 check("connect attempt ended: scan started", d.state == "scanning" && !d.scan_pending)
+check("scan started: saved device cleared", d.trainer_mac == "" && persist.wattvibe_mac == "")
 check("scan running: shorter wait shown", json.load(answer("/app/status", {}))["status"] == "scanning (about 10 s)...")
 d.on_scan_done()
 st = json.load(answer("/app/status", {}))
