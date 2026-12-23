@@ -55,8 +55,8 @@ node wattvibe/test/pages.js
   names.
 - `driver.be` tests `wattvibe.be`, `wattvibe_light.be` and `wattvibe_web.be` with mock Tasmota
   modules (`test/mock/`).
-- `pages.js` tests the WattVibe page and the log page with a fake browser and lamp; the lamp's
-  `/app/defaults` answer comes from `driver.be`.
+- `pages.js` tests the WattVibe page, the log page and the wait page of an upgrade with a fake
+  browser and lamp; the lamp's `/app/defaults` answer comes from `driver.be`.
 
 CI runs all three on every push.
 

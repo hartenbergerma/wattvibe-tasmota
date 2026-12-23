@@ -121,6 +121,37 @@ const char HTTP_SCRIPT_HIDE[] PROGMEM =
 const char HTTP_SCRIPT_RELOAD_TIME[] PROGMEM =
   "setTimeout(function(){location.href='.';},%d);";
 
+#ifndef FIRMWARE_MINIMAL
+// WattVibe: the page shown during an upgrade by OTA url. It stays in the browser while the lamp runs
+// safeboot (which does not know /app/status) and opens the WattVibe page once the lamp answers with
+// an uptime shorter than this page is open, so it has restarted. A browser refresh loads /up instead
+// of starting the upgrade again. Sent as a printf format: no percent signs.
+const char HTTP_SCRIPT_UPGRADE_WAIT[] PROGMEM =
+  "var t0=Date.now();"
+  "history.replaceState(null,'','/up');"
+  "function uw(){"
+    "var x=new XMLHttpRequest();"
+    "x.open('GET','/app/status?_='+Date.now(),true);"
+    "x.timeout=5000;"
+    "x.onloadend=()=>{"
+      "var u=0,t=Date.now()-t0;"
+      "try{u=JSON.parse(x.responseText).up;}catch(e){}"
+      "if(x.status==200&&u>0&&u<t){location.replace('/app?_='+Date.now());return;}"
+      "if(t>180000)eb('uf').style.display='block';"    // not finished after 3 minutes
+      "setTimeout(uw,3000);"
+    "};"
+    "x.send();"
+  "}"
+  "setTimeout(uw,3000);";
+const char HTTP_MSG_UPGRADE_WAIT[] PROGMEM =
+  "<style>#us{width:40px;height:40px;margin:20px auto;border:5px solid var(--c_btn);border-top-color:transparent;"
+    "border-radius:25px;animation:us 1s linear infinite;}@keyframes us{to{transform:rotate(360deg);}}</style>"
+  "<div style='text-align:center;max-width:340px;'><h3>Update in progress</h3><div id='us'></div>"
+  "<p><b>Please wait. Keep this page open, do not reload it, and leave the lamp switched on.</b></p>"
+  "<p>This takes one to two minutes. The WattVibe page opens by itself when the update is finished.</p>"
+  "<p id='uf' style='display:none;'>The update is not finished after 3 minutes. <a href='/'>Open the lamp's menu</a></p></div>";
+#endif  // Not FIRMWARE_MINIMAL
+
 #ifdef USE_UNISHOX_COMPRESSION
   #include "./html_compressed/HTTP_SCRIPT_CONSOL.h"
 #else
@@ -3462,11 +3493,17 @@ void HandleUpgradeFirmwareStart(void) {
   }
 
   WSContentStart_P(PSTR(D_INFORMATION));
+#ifndef FIRMWARE_MINIMAL
+  WSContentSend_P(HTTP_SCRIPT_UPGRADE_WAIT);
+  WSContentSendStyle();
+  WSContentSend_P(HTTP_MSG_UPGRADE_WAIT);
+#else
   WSContentSend_P(HTTP_SCRIPT_RELOAD_TIME, HTTP_OTA_RESTART_RECONNECT_TIME);
   WSContentSendStyle();
   WSContentSend_P(PSTR("<div style='text-align:center;'><b>" D_UPGRADE_STARTED " ...</b></div>"));
   WSContentSend_P(HTTP_MSG_RSTRT);
   WSContentSpaceButton(BUTTON_MAIN);
+#endif  // Not FIRMWARE_MINIMAL
   WSContentStop();
 
   snprintf_P(command, sizeof(command), PSTR(D_CMND_UPGRADE " 1"));

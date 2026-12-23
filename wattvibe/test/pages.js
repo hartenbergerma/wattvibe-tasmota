@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 // Tests for the WattVibe page (wattvibe_page.html) and the log page (wattvibe_logs.html), each with
-// wattvibe_log.js, in Node with a fake DOM and a fake lamp:
+// wattvibe_log.js, and for the wait page of an upgrade, in Node with a fake DOM and a fake lamp:
 //   node wattvibe/test/pages.js
 // The lamp's /app/defaults answer comes from the Berry scripts (test/driver.be --defaults), so the
 // native Berry must be built first: make -C lib/libesp32/berry
@@ -182,9 +182,55 @@ async function logPage() {
   check('log: lamp not reachable', el('mem').textContent === 'Lamp not reachable, retrying…');
 }
 
+// The wait page of an upgrade by OTA url (HTTP_SCRIPT_UPGRADE_WAIT in xdrv_01_9_webserver.ino), with a
+// fake clock: answers = [seconds after the start, HTTP status (0: no answer), lamp uptime in ms]
+function upgradePage() {
+  const ino = fs.readFileSync(path.join(dir, '..', 'tasmota', 'tasmota_xdrv_driver', 'xdrv_01_9_webserver.ino'), 'utf8');
+  const def = ino.match(/HTTP_SCRIPT_UPGRADE_WAIT\[\] PROGMEM =\n([\s\S]*?";)[^\n]*\n(?=const|#)/)[1];
+  const js = def.split('\n').map(l => l.match(/^\s*"(.*?)"/)[1]).join('');
+  const msg = ino.match(/HTTP_MSG_UPGRADE_WAIT\[\] PROGMEM =\n([\s\S]*?";)\n/)[1];
+  check('upgrade: no percent sign (printf)', !js.includes('%') && !msg.includes('%'));
+  const run = (answers, seconds) => {
+    let now = 1e12, timers = [];
+    const r = { opened: null, at: 0, uf: { style: { display: 'none' } }, urls: [], shown: null };
+    const start = now, s = () => (now - start) / 1000;
+    vm.runInNewContext(js, {
+      Date: { now: () => now }, JSON,
+      history: { replaceState: (a, b, u) => { r.shown = u; } },
+      location: { replace: u => { r.opened = u; r.at = s(); } },
+      eb: () => r.uf,
+      setTimeout: (f, ms) => timers.push([now + ms, f]),
+      XMLHttpRequest: class {
+        open(m, u) { r.urls.push(u); }
+        send() {
+          const a = answers.filter(x => x[0] <= s()).pop();
+          this.status = a[1];
+          this.responseText = a[1] === 200 ? JSON.stringify({ up: a[2] + (s() - a[0]) * 1000 }) : a[1] ? 'File Not Found' : '';
+          this.onloadend();
+        }
+      },
+    });
+    while (timers.length && !r.opened && s() < seconds) { const t = timers.shift(); now = t[0]; t[1](); }
+    return r;
+  };
+  // old firmware, restart, safeboot (404), download (no answer), new firmware without and with its scripts
+  let r = run([[0, 200, 5000], [12, 0], [20, 404], [28, 0], [70, 404], [85, 200, 4000]], 600);
+  check('upgrade: opens WattVibe when finished', r.opened !== null && r.opened.startsWith('/app?') && r.at >= 85 && r.at < 90);
+  check('upgrade: no hint before 3 minutes', r.uf.style.display === 'none');
+  check('upgrade: refresh does not start it again', r.shown === '/up');
+  check('upgrade: only asks for the status', r.urls.every(u => u.startsWith('/app/status?')));
+  r = run([[0, 200, 5000]], 175);
+  check('upgrade: not restarted, keeps waiting', r.opened === null && r.uf.style.display === 'none');
+  r = run([[0, 200, 5000], [12, 0], [20, 404]], 190);
+  check('upgrade: stuck in safeboot, link after 3 minutes', r.opened === null && r.uf.style.display === 'block');
+  r = run([[0, 200, 5000], [12, 0], [240, 200, 4000]], 600);
+  check('upgrade: slow, still opens WattVibe after the link', r.opened !== null && r.at < 250 && r.uf.style.display === 'block');
+}
+
 (async () => {
   await mainPage();
   await logPage();
+  upgradePage();
   console.log(checks + ' checks, ' + fails + ' failed');
   process.exit(fails ? 1 : 0);
 })();

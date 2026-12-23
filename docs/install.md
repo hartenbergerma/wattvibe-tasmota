@@ -48,4 +48,4 @@ For a lamp with WattVibe installed:
      [latest release](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest), choose
      it → **Start upgrade**.
 2. Wait one to two minutes. The lamp restarts a few times and is then reachable under
-   `http://wattvibe/`. (The footer of `http://wattvibe/tasmota` should show the new firmware version number.)
+   `http://wattvibe/`. (After an update with **Use web server**, the page opens by itself. The footer of `http://wattvibe/tasmota` should show the new firmware version number.)

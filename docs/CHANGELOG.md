@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- **Firmware Upgrade** → **Use web server**: a page asks to wait and opens the WattVibe page when the update
+  is finished, instead of showing the lamp's safeboot menu. It appears for updates started from this
+  version or later.
+
 ## v0.3.3 - 2026-12-23
 
 **Install and update**:
