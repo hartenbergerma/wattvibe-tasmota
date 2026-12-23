@@ -1,5 +1,19 @@
 # Changelog
 
+## v0.3.3 - 2026-12-23
+
+**Install and update**:
+[docs/install.md](https://github.com/hartenbergerma/wattvibe-tasmota/blob/main/docs/install.md).
+
+Changes:
+
+- Fixed: the WattVibe and Tasmota pages could be missing (error 404) after the lamp was switched on
+  or restarted.
+- Connection → Scan while the lamp is connecting shows "scanning" at once, with the expected
+  waiting time.
+- The dots of "scanning...", "connecting..." and similar states move while the lamp answers.
+- Fixed: the device list still showed "Scanning…" after a scan that found no device.
+
 ## v0.3.2 - 2026-12-22
 
 **Install and update**:

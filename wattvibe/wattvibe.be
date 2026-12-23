@@ -5,7 +5,7 @@ import persist
 import string
 
 class WattVibeDriver
-	static VERSION = "0.3.2"   # release version; the release tag is v + VERSION
+	static VERSION = "0.3.3"   # release version; the release tag is v + VERSION
 
 	static SCAN_STATUS = "scanning (about 10 s)..."   # the scan itself takes 8 s
 
