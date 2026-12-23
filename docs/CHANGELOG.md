@@ -5,6 +5,9 @@
 - **Firmware Upgrade** → **Use web server**: a page asks to wait and opens the WattVibe page when the update
   is finished, instead of showing the lamp's safeboot menu. It appears for updates started from this
   version or later.
+- Concept2 rowers with a PM5 monitor connect and show their pace, also those without FTMS. Scan again
+  to select the PM5.
+- Fixed: FTMS rowers were listed as "(Bike)" after a scan.
 
 ## v0.3.3 - 2026-12-23
 

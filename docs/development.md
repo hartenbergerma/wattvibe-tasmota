@@ -48,6 +48,7 @@ Requirements: Node.js, and the native Berry built from this repository:
 make -C lib/libesp32/berry
 lib/libesp32/berry/berry wattvibe/test/check.be
 lib/libesp32/berry/berry wattvibe/test/driver.be
+lib/libesp32/berry/berry wattvibe/test/ble.be
 node wattvibe/test/pages.js
 ```
 
@@ -55,10 +56,12 @@ node wattvibe/test/pages.js
   names.
 - `driver.be` tests `wattvibe.be`, `wattvibe_light.be` and `wattvibe_web.be` with mock Tasmota
   modules (`test/mock/`).
+- `ble.be` tests `wattvibe_ble.be`: device kinds in the scan, the services used to connect and the
+  parsing of the readings.
 - `pages.js` tests the WattVibe page, the log page and the wait page of an upgrade with a fake
   browser and lamp; the lamp's `/app/defaults` answer comes from `driver.be`.
 
-CI runs all three on every push.
+CI runs all of them on every push.
 
 ## CI and releases
 

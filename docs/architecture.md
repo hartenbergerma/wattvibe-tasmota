@@ -76,13 +76,14 @@ The lamp keeps the last 60 log lines. The WattVibe pages copy new lines into the
 
 - **Scan**: an advertisement callback lists named devices (up to 24, or 32 if the extra ones are
   fitness devices) and detects their kind from the advertised 16-bit service UUIDs and the FTMS service data (machine type
-  flags).
+  flags). A Concept2 PM5 is detected by its name (`PM5 …`): not every PM5 supports FTMS.
 - **Connect**: discovers only the one service it needs and subscribes to one characteristic:
 
   | Kind | Service | Characteristic | Value used |
   |---|---|---|---|
   | Indoor bike | FTMS `0x1826` | Indoor Bike Data `0x2AD2` | instantaneous power |
   | Rower | FTMS `0x1826` | Rower Data `0x2AD1` | instantaneous pace |
+  | Rower, Concept2 PM5 | Concept2 rowing `CE060030-…` | Additional status 1 `CE060032-…` | current pace |
   | Heart rate | Heart Rate `0x180D` | Heart Rate Measurement `0x2A37` | heart rate |
 
 - The two Berry callbacks (connection, advertisement) are created once: `tasmota.gen_cb()` takes

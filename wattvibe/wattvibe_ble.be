@@ -7,6 +7,9 @@ class BLEHandler
 	# Scan result caps (the heap is small). Fitness devices are still accepted up to MAX_FIT_DEVICES.
 	static MAX_DEVICES     = 24
 	static MAX_FIT_DEVICES = 32
+	# Concept2 PM5: rowing service, and its "additional status 1" characteristic with the pace
+	static C2_SVC = "CE060030-43E5-11E4-916C-0800200C9A66"
+	static C2_CHR = "CE060032-43E5-11E4-916C-0800200C9A66"
 
 	var driver
 	var cbuf
@@ -20,6 +23,7 @@ class BLEHandler
 	var last_notify_ms
 	var disc_retry_cnt
 	var last_err_ms
+	var c2             # true: connected (or connecting) through the Concept2 service
 
 	def init(driver)
 		import BLE
@@ -35,6 +39,7 @@ class BLEHandler
 		self.last_notify_ms = 0
 		self.disc_retry_cnt = 0
 		self.last_err_ms    = 0
+		self.c2             = false
 		# tasmota.gen_cb() pins the closure (it can never be garbage-collected) and takes one of only
 		# 20 global callback slots, which are never given back. So both callbacks are created exactly
 		# once, here. (Creating one per scan used up a slot each time until scanning failed.)
@@ -65,9 +70,12 @@ class BLEHandler
 
 	# Returns false if the BLE stack refused the job: BLE.run() raises "ble_error", e.g. while a
 	# previous connect attempt is still in flight. No callback follows in that case.
-	def connect(mac, atype, kind)
+	# name: a PM5 used as a rower is read through Concept2's own service, which every PM5 has; FTMS
+	# depends on its generation and firmware.
+	def connect(mac, atype, kind, name)
 		import BLE
-		self._log("connect: " + str(mac) + " atype=" + str(atype) + " kind=" + str(kind))
+		self.c2 = kind == 1 && self.pm5_kind(name) != nil
+		self._log("connect: " + str(mac) + " atype=" + str(atype) + " kind=" + str(kind) + (self.c2 ? " (Concept2 service)" : ""))
 		try
 			BLE.set_MAC(bytes(mac), atype)
 			# false: only this service is discovered, not the trainer's whole GATT table
@@ -75,6 +83,9 @@ class BLEHandler
 			if kind == 2
 				BLE.set_svc("180D", false)
 				BLE.set_chr("2A37")
+			elif self.c2
+				BLE.set_svc(self.C2_SVC, false)
+				BLE.set_chr(self.C2_CHR)
 			elif kind == 1
 				BLE.set_svc("1826", false)
 				BLE.set_chr("2AD1")
@@ -192,7 +203,7 @@ class BLEHandler
 			var hr = self.parse_hr_measurement()
 			if hr != nil  self.driver.on_hr(hr)  end
 		elif kind == 1
-			var pace = self.parse_pace_rower()
+			var pace = self.c2 ? self.parse_pace_c2() : self.parse_pace_rower()
 			if pace != nil  self.driver.on_pace(pace)  end
 		else
 			var power = self.parse_power_indoor_bike()
@@ -253,6 +264,15 @@ class BLEHandler
 		if (flags & 0x0008) == 0  return nil  end  # Instantaneous Pace not present
 		if pos + 1 > dlen         return nil  end
 		return self.cbuf[pos] | (self.cbuf[pos+1] << 8)  # UINT16, seconds per 500m
+	end
+
+	# Concept2 "additional status 1" (chr CE060032) - PM CSAFE Communication Definition, Table 14
+	# Data bytes 3-4: speed (0.001 m/s), 7-8: current pace (0.01 s per 500 m), little endian.
+	# Data byte n is cbuf[n+1]. Returns seconds per 500 m, 0 = not moving.
+	def parse_pace_c2()
+		if self.cbuf[0] < 9  return nil  end
+		if self.cbuf.get(4, 2) == 0  return 0  end
+		return (self.cbuf.get(8, 2) + 50) / 100
 	end
 
 	# Heart Rate Measurement (chr 0x2A37) - Bluetooth GATT assigned numbers
@@ -322,11 +342,15 @@ class BLEHandler
 			entry["rssi"] = rssi
 			if size(name) > size(entry["name"])  entry["name"] = name  end
 			if self._kind_rank(kind) > self._kind_rank(entry["kind"])  entry["kind"] = kind  end
+			var pk = self.pm5_kind(entry["name"])
+			if pk != nil  entry["kind"] = pk  end
 			return
 		end
 		# The UI only lists named devices. Storing every anonymous advertiser (phones, beacons, rotating
 		# random addresses) costs heap and status JSON for nothing, which adds up in crowded places.
 		if name == ""  return  end
+		var pk = self.pm5_kind(name)
+		if pk != nil  kind = pk  end
 		var n = size(self.scanned_order)
 		if n >= self.MAX_FIT_DEVICES || (n >= self.MAX_DEVICES && kind < 0)  return  end
 		self.scanned[mac] = {"mac": mac, "name": name, "type": self.abuf[6], "rssi": rssi, "kind": kind}
@@ -334,12 +358,20 @@ class BLEHandler
 		self.driver.add_log("adv: " + mac + " rssi=" + str(rssi) + " name=" + name + " kind=" + str(kind))
 	end
 
+	# Device kind of a Concept2 PM5 by its name ("PM5 430000000 Row"), nil for any other device.
+	# A PM5 does not always advertise FTMS, so its service UUIDs can not tell.
+	def pm5_kind(name)
+		if name == nil || string.find(name, "PM5 ") != 0  return nil  end
+		return string.find(string.toupper(name), " BIKE") > 0 ? 0 : 1
+	end
+
 	# Parse BLE advertisement AD records to detect device kind.
 	# Returns: 0=indoor bike, 1=rower, 2=heart rate,
 	#          -1=no service UUID info (unknown – try anyway),
 	#          -2=has service UUIDs but none are supported fitness types.
 	# Uses 16-bit service UUID ADs (0x02/0x03) and FTMS service data (AD 0x16, UUID 0x1826).
-	# FTMS Machine Type flags: bit 4 = rower, bit 5 = indoor bike.
+	# FTMS service data: UUID (2 bytes), Flags (1), Machine Type (2; bit 4 = rower, bit 5 = indoor bike).
+	# Shorter, non-standard service data is read as Machine Type without the Flags byte.
 	def parse_kind(start, plen)
 		var i          = start
 		var end_i      = start + plen - 1
@@ -368,8 +400,9 @@ class BLEHandler
 			elif typ == 0x16 && alen >= 3  # Service Data – 16-bit UUID
 				var uuid = self.abuf[i+2] | (self.abuf[i+3] << 8)
 				if uuid == 0x1826 && alen >= 4
-					ftms_flags = self.abuf[i+4]
-					if alen >= 5  ftms_flags = ftms_flags | (self.abuf[i+5] << 8)  end
+					var t = alen >= 6 ? i + 5 : i + 4
+					ftms_flags = self.abuf[t]
+					if alen >= 5  ftms_flags = ftms_flags | (self.abuf[t+1] << 8)  end
 				end
 			end
 			i += (alen + 1)
@@ -378,8 +411,8 @@ class BLEHandler
 		if has_hr  return 2  end
 		if has_ftms
 			if ftms_flags >= 0
+				if (ftms_flags & 0x20) != 0  return 0  end  # indoor bike (also if it reports both)
 				if (ftms_flags & 0x10) != 0  return 1  end  # rower
-				if (ftms_flags & 0x20) != 0  return 0  end  # indoor bike
 			end
 			return 0  # FTMS without machine-type data → default indoor bike
 		end

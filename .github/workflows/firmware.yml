@@ -62,7 +62,7 @@ jobs:
       - name: WattVibe tests
         run: |
           status=0
-          { lib/libesp32/berry/berry wattvibe/test/driver.be && node wattvibe/test/pages.js; } > tests.log 2>&1 || status=$?
+          { lib/libesp32/berry/berry wattvibe/test/driver.be && lib/libesp32/berry/berry wattvibe/test/ble.be && node wattvibe/test/pages.js; } > tests.log 2>&1 || status=$?
           grep -v '^\[WV ' tests.log
           if [ $status -ne 0 ]; then
             grep -E '^FAIL|error' tests.log | head -10 | while read -r l; do echo "::error title=WattVibe tests (exit $status)::$l"; done

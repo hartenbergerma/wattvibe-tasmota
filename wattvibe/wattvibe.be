@@ -365,7 +365,7 @@ class WattVibeDriver
 	def _do_connect()
 		self.add_log("connect: " + self.trainer_mac + " type=" + str(self.trainer_type) + " kind=" + str(self.device_kind))
 		self._set_state("connecting")
-		if self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind)
+		if self.ble.connect(self.trainer_mac, self.trainer_type, self.device_kind, self.trainer_name)
 			self.busy_since_ms = 0
 			return
 		end
