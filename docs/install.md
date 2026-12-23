@@ -21,8 +21,8 @@ For a Tasmota lamp without previous WattVibe installation:
 2. Download `wattvibe-vX.Y.Z.bin` from the
    [latest release](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest).
 3. If you skipped step 5 in the WiFi setup: Find the lamp's IP address in your WiFi router's device list.
-4. Open `http://<IP>/` → Firmware Upgrade → Use file upload: choose
-   `wattvibe-vX.Y.Z.bin` → Start upgrade.
+4. Open `http://<IP>/` → **Firmware Upgrade** → **Use file upload**: choose
+   `wattvibe-vX.Y.Z.bin` → **Start upgrade**.
 5. Wait one to two minutes. The lamp restarts a few times and is then reachable under `http://wattvibe/`.
 
 ### Serial flashing
@@ -40,12 +40,12 @@ Then connect the lamp to your WiFi: [WiFi setup](#wifi-setup).
 
 For a lamp with WattVibe installed:
 
-1. Open `http://wattvibe/tasmota` → Firmware Upgrade, then one of:
-   - Use web server: the OTA Url field already contains the WattVibe firmware address → Start upgrade. (If
-     the lamp does not restart, it found no firmware at the OTA Url and keeps the installed
-     version; Tools → Console shows `OTA: No firmware at …`.)
-   - Use file upload: download `wattvibe-vX.Y.Z.bin` from the
+1. Open `http://wattvibe/tasmota` → **Firmware Upgrade**, then one of:
+   - **Use web server**: the **OTA Url** field already contains the WattVibe firmware address → **Start upgrade**. (If
+     the lamp does not restart, it found no firmware at the **OTA Url** and keeps the installed
+     version; **Tools** → **Console** shows `OTA: No firmware at …`.)
+   - **Use file upload**: download `wattvibe-vX.Y.Z.bin` from the
      [latest release](https://github.com/hartenbergerma/wattvibe-tasmota/releases/latest), choose
-     it → Start upgrade.
+     it → **Start upgrade**.
 2. Wait one to two minutes. The lamp restarts a few times and is then reachable under
    `http://wattvibe/`. (The footer of `http://wattvibe/tasmota` should show the new firmware version number.)

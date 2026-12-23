@@ -21,7 +21,7 @@ pio run
 
 This builds the `tasmota32c3-bluetooth` environment. The output is in `build_output/firmware/`:
 
-- `tasmota32c3-bluetooth.bin`: for Firmware Upgrade on the lamp
+- `tasmota32c3-bluetooth.bin`: for **Firmware Upgrade** on the lamp
 - `tasmota32c3-bluetooth.factory.bin`: full image for serial flashing at offset 0
 
 A new lamp file goes into `custom_files_upload` (`platformio_override.ini`). A new command in
@@ -79,7 +79,7 @@ To publish a release:
 
 The tag build checks that the tag matches `VERSION` and that the changelog has the section, then
 creates the GitHub release with `wattvibe-v0.4.0.bin`, `wattvibe-v0.4.0.factory.bin`,
-`wattvibe.bin` (a copy of `wattvibe-v0.4.0.bin` for the OTA Url), `LICENSE.txt`,
+`wattvibe.bin` (a copy of `wattvibe-v0.4.0.bin` for the **OTA Url**), `LICENSE.txt`,
 `THIRD_PARTY_NOTICES.txt` and `sha256sums.txt`, with the changelog section and the source links as
 release notes.
 
