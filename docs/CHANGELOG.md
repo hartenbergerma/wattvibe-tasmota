@@ -8,6 +8,7 @@
 - Concept2 rowers with a PM5 monitor connect and show their pace, also those without FTMS. Scan again
   to select the PM5.
 - Fixed: FTMS rowers were listed as "(Bike)" after a scan.
+- **2k pace** is entered as min:s, e.g. 2:10, instead of seconds.
 
 ## v0.3.3 - 2026-12-23
 

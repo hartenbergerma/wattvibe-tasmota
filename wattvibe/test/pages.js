@@ -132,6 +132,20 @@ async function mainPage() {
   check('other status not animated', frames(3).every(t => t === 'connected (bike)'));
   delete status.status;
 
+  // 2k pace: shown and entered as min:s, sent in seconds
+  status.device_kind = 1; status.pace_2k = 105; p.poll(); await tick();
+  const pace = el('pace2k');
+  check('2k pace: shown as min:s', pace.value === '1:45');
+  const enter = async t => { lamp.urls = []; pace.value = t; p.sp2k(pace); const shown = pace.value; await tick(); return shown + ' ' + sent('pace2k').map(u => u.split('=')[1]).join(); };
+  check('2k pace: 2:10', await enter('2:10') === '2:10 130');
+  check('2k pace: 2:05', await enter(' 2:05 ') === '2:05 125');
+  check('2k pace: dot and comma', await enter('1.45') === '1:45 105' && await enter('1,45') === '1:45 105');
+  for (const t of ['', '105', '1:5', '1:60', 'abc', '-1:45', '1:45:00'])
+    check('2k pace: rejected "' + t + '"', await enter(t) === '1:45 ');
+  const lim = DEFAULTS.limits.pace2k;
+  check('2k pace: limits', await enter('0:10') === p.fmtPace(lim[0]) + ' ' + lim[0] && await enter('99:00') === p.fmtPace(lim[1]) + ' ' + lim[1]);
+  status.device_kind = 2; p.poll(); await tick();
+
   // 7. Device list: 'Scanning…' only during a scan, also when it finds nothing
   const devs = el('devs'), opts = [];
   devs.appendChild = o => opts.push(o);

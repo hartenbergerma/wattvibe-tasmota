@@ -20,7 +20,7 @@ Wattvibe has been tested with the following devices:
 ## Settings
 
 - **FTP** (bike), **Max HR** (heart-rate monitor) or **2k pace** (rower, your 500 m split at
-  2000 m race pace in seconds, e.g. 130 = 2:10 /500 m): the reference for the zones.
+  2000 m race pace in min:s, e.g. 2:10): the reference for the zones.
 - **Zones**: the upper limit of each zone, in % of the reference.
 - **Brightness**: the lamp's brightness.
 - **Color Temp**: the white the lamp shows while no device is connected.
