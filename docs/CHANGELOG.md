@@ -1,6 +1,11 @@
 # Changelog
 
-## Unreleased
+## v0.3.5 - 2026-12-27
+
+**Install and update**:
+[docs/install.md](https://github.com/hartenbergerma/wattvibe-tasmota/blob/main/docs/install.md).
+
+Changes:
 
 - Fixed: when the connection dropped while it was being set up, the lamp stayed at "connecting..."
   for 2 minutes and then restarted. It now tries again after 10 seconds.
