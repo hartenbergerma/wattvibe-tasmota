@@ -13,9 +13,10 @@ again.
 
 ### Tested Devices
 Wattvibe has been tested with the following devices:
-- Wahoo Kickr Core 1
+- Wahoo KICKR CORE 1
+- Wahoo KICKR v6
 - Garmin HRM-Pro Plus
-- Concept2 rower with PM5 (hardware revision 134, firmware v459.069)
+- Concept2 rower with PM5 (hardware revision 134)
 
 ## Settings
 
